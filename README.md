@@ -72,6 +72,8 @@ p, err := bbcode.New(tags, bbcode.Options{})
 
 `TagDef` also controls block behaviour, verbatim or raw content (`ContentMode`), allowed parents, forbidden ancestors (`NotInside`), auto-closing items, and container tags.
 
+**See [the custom processor tutorial](docs/custom-processor.md)** for a step-by-step guide covering all of these, plus validating options safely, extending the XenForo set, and keeping custom tags allocation-free.
+
 ## Inspecting a parsed document
 
 A `Document` can be walked before (or instead of) rendering. Walking allocates nothing, and rendering afterwards reuses the same tree. For example, to send mention notifications:
