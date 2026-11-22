@@ -229,7 +229,7 @@ func TestArenaReuse(t *testing.T) {
 		}
 	}
 	a.Reset()
-	for round := 0; round < 3; round++ {
+	for round := range 3 {
 		var outs [][]byte
 		for _, in := range inputs {
 			outs = append(outs, a.RenderString(p, in))

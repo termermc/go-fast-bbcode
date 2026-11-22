@@ -11,7 +11,7 @@ const (
 	// TextNode is a run of text. Unrecognised or malformed tags that never
 	// became elements are part of the surrounding text.
 	TextNode
-	// TagNode is a recognised tag. It may still render as text: see
+	// TagNode is a recognized tag. It may still render as text: see
 	// Node.Renders.
 	TagNode
 )

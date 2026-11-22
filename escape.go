@@ -70,7 +70,7 @@ func AppendEscaped(dst, s []byte, br bool) []byte {
 // attribute value. Newlines are preserved as-is (they are harmless there).
 func AppendAttr(dst, s []byte) []byte {
 	last := 0
-	for i := 0; i < len(s); i++ {
+	for i := range s {
 		c := escTable[s[i]]
 		if c == escNone || c == escLF || c == escCR {
 			continue
@@ -164,7 +164,7 @@ func equalFold(a []byte, b string) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	for i := 0; i < len(a); i++ {
+	for i := range a {
 		if lower(a[i]) != b[i] {
 			return false
 		}
