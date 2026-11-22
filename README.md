@@ -1,2 +1,3 @@
-# go-fast-bbcode-parser
-Fast bbcode parser in Go with few allocations
+# fast-bbcode
+
+Fast bbcode parsing in Go with few allocations
