@@ -7,28 +7,44 @@ import (
 )
 
 // span is a half-open byte range in a document's source.
-type span struct{ start, end uint32 }
+type span struct {
+	start uint32
+	end   uint32
+}
 
-func (s span) of(src string) string { return src[s.start:s.end] }
+func (s span) of(src string) string {
+	return src[s.start:s.end]
+}
 
-// node is one element or run of text. Nodes are stored in document order, so a
-// node's first child (if any) directly follows it. Nodes hold no pointers, so
-// the garbage collector never scans them.
+// node is one element or run of text. Nodes are stored in document order, so a node's first child (if any) directly
+// follows it. Nodes hold no pointers, so the garbage collector never scans them.
 type node struct {
-	outer     span   // everything, including the opening and closing tags
-	inner     span   // the content between the tags; same as outer for text
-	next      uint32 // index just past this node's descendants
-	attrStart uint32 // index of the first attribute
+	// Everything, including the opening and closing tags.
+	outer span
+
+	// The content between the tags. For text, this is the same as outer.
+	inner span
+
+	// Index just past this node's descendants.
+	next uint32
+
+	// Index of the first attribute.
+	attrStart uint32
+
 	attrCount uint16
-	slot      uint16 // the tag's slot in the TagSet, or textSlot
+
+	// The tag's slot in the TagSet, or textSlot.
+	slot uint16
 }
 
 // attr is one attribute. An empty name marks the option in [tag=option].
-type attr struct{ name, value span }
+type attr struct {
+	name  span
+	value span
+}
 
-// Doc is a parsed document. It belongs to the [Parser] that made it and must
-// not be used, nor any [Node] from it, after that parser is reset. Strings
-// obtained from it are substrings of the source and remain valid.
+// Doc is a parsed document. It belongs to the [Parser] that made it and must not be used, nor any [Node] from it, after
+// that parser is reset. Strings obtained from it are substrings of the source and remain valid.
 type Doc struct {
 	src   string
 	set   *TagSet
@@ -37,16 +53,18 @@ type Doc struct {
 }
 
 // Source returns the text the document was parsed from.
-func (d *Doc) Source() string { return d.src }
+func (d *Doc) Source() string {
+	return d.src
+}
 
 // Children iterates over the top-level nodes.
 func (d *Doc) Children() iter.Seq[Node] {
 	return d.siblings(0, uint32(len(d.nodes)))
 }
 
-// All iterates over every node with the given tag name, at any depth, in
-// document order. Case is ignored, and [Text] selects text nodes. There are no
-// nodes for tags outside the [TagSet] the document was parsed with.
+// All iterates over every node with the specified tag name, at any depth, in document order.
+// Case is ignored, and [Text] selects text nodes.
+// There are no nodes for tags outside the [TagSet] the document was parsed with.
 func (d *Doc) All(tag string) iter.Seq[Node] {
 	return func(yield func(Node) bool) {
 		// Resolve the name once, so that the scan only compares integers.
@@ -57,6 +75,7 @@ func (d *Doc) All(tag string) iter.Seq[Node] {
 				return
 			}
 		}
+
 		for i := range d.nodes {
 			if d.nodes[i].slot == slot && !yield(Node{d, uint32(i)}) {
 				return
@@ -81,28 +100,49 @@ type Node struct {
 	index uint32
 }
 
-func (n Node) data() *node { return &n.doc.nodes[n.index] }
+func (n Node) data() *node {
+	return &n.doc.nodes[n.index]
+}
 
 // Tag returns the node's tag name in lowercase, or [Text].
-func (n Node) Tag() string { return n.doc.set.tags[n.data().slot].Name }
+func (n Node) Tag() string {
+	return n.doc.set.tags[n.data().slot].Name
+}
 
 // Source returns the node's full source, including its tags.
-func (n Node) Source() string { return n.data().outer.of(n.doc.src) }
+func (n Node) Source() string {
+	return n.data().outer.of(n.doc.src)
+}
 
-// Content returns the source between the node's tags, with any nested BBCode
-// left as written. For text it is the text itself. It is not HTML-escaped.
-func (n Node) Content() string { return n.data().inner.of(n.doc.src) }
+// Content returns the source between the node's tags, with any nested BBCode left as written. For text it is the text
+// itself. It is not HTML-escaped.
+func (n Node) Content() string {
+	return n.data().inner.of(n.doc.src)
+}
 
 // Children iterates over the node's direct children.
 func (n Node) Children() iter.Seq[Node] {
 	return n.doc.siblings(n.index+1, n.data().next)
 }
 
+// Contains reports whether there is a tag with the given name inside n, at any depth.
+func (n Node) Contains(tag string) bool {
+	slot, ok := n.doc.set.lookup(tag)
+	if !ok {
+		return false
+	}
+	for _, d := range n.doc.nodes[n.index+1 : n.data().next] {
+		if d.slot == slot {
+			return true
+		}
+	}
+	return false
+}
+
 // Option returns the value in [tag=value], and whether there was one.
 func (n Node) Option() (value string, ok bool) { return n.Attr("") }
 
-// Attr returns the value of the first attribute with the given name, ignoring
-// case, and whether there was one.
+// Attr returns the value of the first attribute with the given name, ignoring case, and whether there was one.
 func (n Node) Attr(name string) (value string, ok bool) {
 	d := n.data()
 	for _, a := range n.doc.attrs[d.attrStart:][:d.attrCount] {

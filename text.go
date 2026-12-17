@@ -1,0 +1,41 @@
+package bbcode
+
+// PlainTextHandlers returns handlers that render the built-in tags as plain text, for things like previews and
+// notifications.
+//
+// Formatting tags and quotes show only their contents. [Image], [Media], [Attach] and [Gallery] are omitted. [Spoiler]
+// and [InlineSpoiler] are replaced with "[spoiler]".
+//
+// The output is not escaped, so it must not be put in a page as it is. The [html/template] package escapes it by
+// default.
+func PlainTextHandlers[T any]() Handlers[T] {
+	h := Handlers[T]{plain: true, byName: map[string]Handler[T]{
+		Image:         Omit[T],
+		Media:         Omit[T],
+		Attach:        Omit[T],
+		Gallery:       Omit[T],
+		InlineSpoiler: textSpoiler[T],
+		Spoiler: func(w *Writer[T], n Node) {
+			w.Edge()
+			textSpoiler(w, n)
+			w.Edge()
+		},
+	}}
+	for _, tag := range []string{List, ListItem, Left, Center, Right, Quote, Code, Indent,
+		Table, TableRow, TableHeader, TableCell, Heading} {
+		h.byName[tag] = textBlock[T]
+	}
+	return h
+}
+
+// Omit is a [Handler] that shows nothing.
+func Omit[T any](*Writer[T], Node) {}
+
+func textSpoiler[T any](w *Writer[T], _ Node) { w.Text("[spoiler]") }
+
+// textBlock puts a tag's contents on their own line.
+func textBlock[T any](w *Writer[T], n Node) {
+	w.Edge()
+	w.Children(n)
+	w.Edge()
+}

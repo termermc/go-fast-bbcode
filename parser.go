@@ -37,8 +37,10 @@ type Parser struct {
 	set      *TagSet
 	nodeBase int
 	attrBase int
+
 	// Whether the last node is text that can still be extended.
 	textOpen bool
+
 	// Tags not yet closed, outermost first.
 	stack []openTag
 	slots []slotState
@@ -64,7 +66,9 @@ type openTag struct {
 }
 
 // NewParser returns a new [Parser].
-func NewParser() *Parser { return &Parser{} }
+func NewParser() *Parser {
+	return &Parser{}
+}
 
 // Reset invalidates every [Doc] from this parser and reclaims their memory.
 func (p *Parser) Reset() {
@@ -121,10 +125,14 @@ func (p *Parser) finish() *Doc {
 }
 
 // nextNode returns the index the next node will have.
-func (p *Parser) nextNode() uint32 { return uint32(len(p.nodes) - p.nodeBase) }
+func (p *Parser) nextNode() uint32 {
+	return uint32(len(p.nodes) - p.nodeBase)
+}
 
 // nextAttr returns the index the next attribute will have.
-func (p *Parser) nextAttr() uint32 { return uint32(len(p.attrs) - p.attrBase) }
+func (p *Parser) nextAttr() uint32 {
+	return uint32(len(p.attrs) - p.attrBase)
+}
 
 // addText adds text to the innermost open tag, joining it to the preceding text if they are adjacent.
 func (p *Parser) addText(s span) {
@@ -138,7 +146,11 @@ func (p *Parser) addText(s span) {
 			return
 		}
 	}
-	p.nodes = append(p.nodes, node{outer: s, inner: s, next: p.nextNode() + 1})
+	p.nodes = append(p.nodes, node{
+		outer: s,
+		inner: s,
+		next:  p.nextNode() + 1,
+	})
 	p.textOpen = true
 }
 

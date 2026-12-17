@@ -1,0 +1,89 @@
+.bbcode {
+    overflow-wrap: break-word;
+}
+
+.bbcode img {
+    max-width: 100%;
+    height: auto;
+}
+
+.bbcode blockquote,
+.bbcode details,
+.bbcode pre,
+.bbcode table {
+    margin: 0.5em 0;
+}
+
+.bbcode blockquote {
+    padding: 0.5em 1em;
+    border-left: 3px solid rgba(128, 128, 128, 0.6);
+    background: rgba(128, 128, 128, 0.1);
+}
+.bbcode blockquote > cite {
+    display: block;
+    margin-bottom: 0.25em;
+    font-style: normal;
+    font-weight: bold;
+}
+
+.bbcode details {
+    padding: 0.5em 1em;
+    border: 1px solid rgba(128, 128, 128, 0.4);
+}
+.bbcode summary {
+    cursor: pointer;
+    font-weight: bold;
+}
+.bbcode summary + div {
+    margin-top: 0.5em;
+}
+
+.bbcode code {
+    padding: 0.1em 0.3em;
+    background: rgba(128, 128, 128, 0.15);
+    font-family: monospace;
+}
+.bbcode pre {
+    padding: 0.5em 1em;
+    overflow-x: auto;
+    background: rgba(128, 128, 128, 0.15);
+}
+.bbcode pre > code {
+    padding: 0;
+    background: none;
+}
+
+.bbcode table {
+    border-collapse: collapse;
+}
+.bbcode th,
+.bbcode td {
+    padding: 0.25em 0.75em;
+    border: 1px solid rgba(128, 128, 128, 0.4);
+}
+
+.bbcode-spoiler {
+    position: relative;
+    cursor: inherit;
+}
+
+.bbcode-spoiler > input {
+    position: absolute;
+    opacity: 0;
+}
+.bbcode-spoiler > input:checked {
+    display: none;
+}
+.bbcode-spoiler > input:focus + span {
+    outline: 2px solid #48f;
+}
+
+.bbcode-spoiler > input:not(:checked) + span:not(:focus-within) {
+    cursor: pointer;
+    background: currentColor;
+}
+
+.bbcode-spoiler > input:not(:checked) + span:not(:focus-within) > span {
+    opacity: 0;
+    pointer-events: none;
+}

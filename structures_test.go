@@ -379,7 +379,9 @@ func TestLookupManyTags(t *testing.T) {
 }
 
 func TestAllTagNames(t *testing.T) {
-	names := slices.DeleteFunc(AllTagNames(), func(name string) bool { return name == Image })
+	names := slices.DeleteFunc(AllTagNames(), func(name string) bool {
+		return name == Image
+	})
 	set := MustTagSet(names...)
 	if _, ok := set.lookup(Image); ok || len(set.tags) != len(fullSet.tags)-1 {
 		t.Errorf("set without images has %d tags, includes images: %v", len(set.tags)-1, ok)

@@ -218,7 +218,7 @@ const nameChars = "abcdefghijklmnopqrstuvwxyz0123456789-_*"
 var nameCodes = func() (codes [256]uint8) {
 	for i, c := range []byte(nameChars) {
 		codes[c] = uint8(i + 1)
-		if 'a' <= c && c <= 'z' {
+		if c >= 'a' && c <= 'z' {
 			codes[c-'a'+'A'] = codes[c]
 		}
 	}
@@ -248,7 +248,9 @@ const textSlot = 0
 func MustTagSet(names ...string) *TagSet {
 	tags := make([]Tag, len(names))
 	for i, name := range names {
-		b := slices.IndexFunc(builtins, func(t Tag) bool { return t.Name == strings.ToLower(name) })
+		b := slices.IndexFunc(builtins, func(t Tag) bool {
+			return t.Name == strings.ToLower(name)
+		})
 		if b < 0 {
 			panic(fmt.Sprintf("bbcode: %q is not a built-in tag", name))
 		}
@@ -373,11 +375,13 @@ func packName(name string) (packed packedName, ok bool) {
 	return packed, len(name) > 0
 }
 
-// hash spreads out names that differ in only a few bits. The multiplier is 2^64 divided by the golden ratio, and the
-// high bits are the best mixed.
-func (n packedName) hash() uint64 { return uint64(n) * 0x9E3779B97F4A7C15 >> 32 }
+// hash spreads out names that differ in only a few bits (Fibonacci hashing). The multiplier is 2^64 divided by the
+// golden ratio. The low bits of the product are poorly mixed, so they are dropped.
+func (n packedName) hash() uint64 {
+	return uint64(n) * 0x9E3779B97F4A7C15 >> 32
+}
 
-// foldName lowercases name into buf, reporting whether it is a valid tag name.
+// foldName lowercases name into buf, returning whether it is a valid tag name.
 func foldName(buf *[maxTagName]byte, name string) ([]byte, bool) {
 	if len(name) == 0 || len(name) > maxTagName {
 		return nil, false
