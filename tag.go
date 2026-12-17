@@ -7,42 +7,105 @@ import (
 	"strings"
 )
 
-// Names of the built-in tags. They are ordinary strings: these constants only
-// guard against typos, and custom tags are identified by name in the same way.
+// Names of the built-in tags.
+// They are ordinary strings; these constants only guard against typos, and custom tags are identified by name in the
+// same way.
 const (
-	Text = "" // plain text, not a tag
+	// Text is plain text, not a tag.
+	Text = ""
 
-	Bold          = "b"        // [b]
-	Italic        = "i"        // [i]
-	Underline     = "u"        // [u]
-	Strike        = "s"        // [s]
-	Color         = "color"    // [color=red]
-	Font          = "font"     // [font=name]
-	Size          = "size"     // [size=1]
-	URL           = "url"      // [url]target[/url] or [url=target]
-	Email         = "email"    // [email]address[/email] or [email=address]
-	User          = "user"     // [user=id]name[/user], a mention
-	Image         = "img"      // [img]url[/img]
-	Media         = "media"    // [media=site]id[/media]
-	List          = "list"     // [list] or [list=1]
-	ListItem      = "*"        // [*]
-	Left          = "left"     // [left]
-	Center        = "center"   // [center]
-	Right         = "right"    // [right]
-	Quote         = "quote"    // [quote] or [quote=source]
-	Spoiler       = "spoiler"  // [spoiler] or [spoiler=title]
-	InlineSpoiler = "ispoiler" // [ispoiler]
-	Code          = "code"     // [code] or [code=language]
-	InlineCode    = "icode"    // [icode]
-	Indent        = "indent"   // [indent] or [indent=2]
-	Table         = "table"    // [table]
-	TableRow      = "tr"       // [tr]
-	TableHeader   = "th"       // [th]
-	TableCell     = "td"       // [td]
-	Heading       = "heading"  // [heading=1]
-	Plain         = "plain"    // [plain]
-	Attach        = "attach"   // [attach]id[/attach] or [attach=full]
-	Gallery       = "gallery"  // [gallery=media, id]
+	// Bold is the BBCode [b] tag.
+	Bold = "b"
+
+	// Italic is the BBCode [i] tag.
+	Italic = "i"
+
+	// Underline is the BBCode [u] tag.
+	Underline = "u"
+
+	// Strike is the BBCode [s] tag.
+	Strike = "s"
+
+	// Color is the BBCode [color=red] tag.
+	Color = "color"
+
+	// Font is the BBCode [font=name] tag.
+	Font = "font"
+
+	// Size is the BBCode [size=1] tag.
+	Size = "size"
+
+	// URL is the BBCode [url]target[/url] or [url=target] tag.
+	URL = "url"
+
+	// Email is the BBCode [email]address[/email] or [email=address] tag.
+	Email = "email"
+
+	// User is the BBCode [user=id]name[/user] tag.
+	User = "user"
+
+	// Image is the BBCode [img]url[/img] tag.
+	Image = "img"
+
+	// Media is the BBCode [media=site]id[/media] tag.
+	Media = "media"
+
+	// List is the BBCode [list] or [list=1] tag.
+	List = "list"
+
+	// ListItem is the BBCode [*] tag.
+	ListItem = "*"
+
+	// Left is the BBCode [left] tag.
+	Left = "left"
+
+	// Center is the BBCode [center] tag.
+	Center = "center"
+
+	// Right is the BBCode [right] tag.
+	Right = "right"
+
+	// Quote is the BBCode [quote] or [quote=source] tag.
+	Quote = "quote"
+
+	// Spoiler is the BBCode [spoiler] or [spoiler=title] tag.
+	Spoiler = "spoiler"
+
+	// InlineSpoiler is the BBCode [ispoiler] tag.
+	InlineSpoiler = "ispoiler"
+
+	// Code is the BBCode [code] or [code=language] tag.
+	Code = "code"
+
+	// InlineCode is the BBCode [icode] tag.
+	InlineCode = "icode"
+
+	// Indent is the BBCode [indent] or [indent=2] tag.
+	Indent = "indent"
+
+	// Table is the BBCode [table] tag.
+	Table = "table"
+
+	// TableRow is the BBCode [tr] tag.
+	TableRow = "tr"
+
+	// TableHeader is the BBCode [th] tag.
+	TableHeader = "th"
+
+	// TableCell is the BBCode [td] tag.
+	TableCell = "td"
+
+	// Heading is the BBCode [heading=1] tag.
+	Heading = "heading"
+
+	// Plain is the BBCode [plain] tag.
+	Plain = "plain"
+
+	// Attach is the BBCode [attach]id[/attach] or [attach=full] tag.
+	Attach = "attach"
+
+	// Gallery is the BBCode [gallery=media, id] tag.
+	Gallery = "gallery"
 )
 
 // ContentMode controls whether BBCode inside a tag is parsed.
@@ -51,25 +114,29 @@ type ContentMode uint8
 const (
 	// ContentParsed parses nested tags.
 	ContentParsed ContentMode = iota
-	// ContentRaw treats everything up to the first matching closing tag as
-	// text. If there is no closing tag, the opening tag is itself text.
+
+	// ContentRaw treats everything up to the first matching closing tag as text. If there is no closing tag, the
+	// opening tag is itself text.
 	ContentRaw
-	// ContentRawWithoutOption is raw unless the tag has an option. It suits
-	// tags like [url], whose content is the target when no option is given.
+
+	// ContentRawWithoutOption is raw unless the tag has an option. It suits tags like [url], whose content is the
+	// target when no option is given.
 	ContentRawWithoutOption
+
 	// ContentRawUnlessRich is raw unless the tag's option is "rich".
 	ContentRawUnlessRich
 )
 
 // Tag defines how a tag is recognized and parsed.
 type Tag struct {
-	// Name identifies the tag, ignoring ASCII case. It may contain ASCII
-	// letters, digits, '-', '_' and '*', up to 32 bytes.
-	Name    string
+	// Name identifies the tag, ignoring ASCII case. It may contain ASCII letters, digits, '-', '_' and '*', up to 32
+	// bytes.
+	Name string
+
 	Content ContentMode
-	// ItemOf, if set, names a container tag that this is an item of, as [*] is
-	// of [list]. An item is only recognized inside its container, and ends at the
-	// next item or at the end of the container.
+
+	// ItemOf, if set, names a container tag that this is an item of, as [*] is of [list]. An item is only recognized
+	// inside its container, and ends at the next item or at the end of the container.
 	ItemOf string
 }
 
@@ -107,8 +174,14 @@ var builtins = []Tag{
 	{Name: Gallery},
 }
 
-// AllTags returns the names of every built-in tag.
-func AllTags() []string {
+// AllTagNames returns the names of every built-in tag, for use with [MustTagSet]. The slice is a new copy that the
+// caller may modify, such as to leave some tags out.
+//
+// Since this function allocates a new slice, it is recommended to call this once for your program if you need it,
+// storing it as a top-level variable.
+//
+// IMPORTANT: Later versions may add tags, so where only certain tags should be allowed, list them explicitly instead.
+func AllTagNames() []string {
 	names := make([]string, len(builtins))
 	for i, t := range builtins {
 		names[i] = t.Name
@@ -118,37 +191,60 @@ func AllTags() []string {
 
 const maxTagName = 32
 
-// TagSet is the set of tags enabled for a parse. Tags outside it are left as
-// literal text. A TagSet never changes once built, so it can be shared freely.
+// TagSet is the set of tags enabled for a parse. Tags outside it are left as literal text. A TagSet never changes once
+// built, so it can be shared freely.
 type TagSet struct {
-	// A tag's index in tags is its slot. Nodes store slots rather than names,
-	// which keeps them small and pointer-free and makes comparison cheap.
+	// A tag's index in tags is its slot. Nodes store slots rather than names, which keeps them small and pointer-free
+	// and makes comparison cheap.
 	// Slots are private to a set. Slot 0 is always text.
-	tags  []Tag
-	slots map[string]uint16 // lowercase name -> slot, excluding text
+	tags []Tag
+
+	// lowercase name -> slot, excluding text
+	slots map[string]uint16
+
 	// containers holds the slot of each tag's ItemOf, or textSlot, by slot.
 	containers []uint16
-	// packed is a hash table of the names that fit in a packedName, which is
-	// faster to search than slots. Its size is a power of two, and it is never
-	// full, so a search always ends at an empty entry.
+
+	// packed is a hash table of the names that fit in a packedName, which is faster to search than slots. Its size is a
+	// power of two, and it is never full, so a search always ends at an empty entry.
 	packed []packedEntry
 }
 
-// packedName holds a lowercase name of up to maxPackedName bytes, one per byte.
-// No name contains a zero byte, so different names never pack to the same value.
+// nameChars is every character allowed in a tag name, in lowercase.
+const nameChars = "abcdefghijklmnopqrstuvwxyz0123456789-_*"
+
+// nameCodes maps each byte to its position in nameChars, counting from 1 and ignoring case. Bytes that can't be in a
+// name are 0.
+var nameCodes = func() (codes [256]uint8) {
+	for i, c := range []byte(nameChars) {
+		codes[c] = uint8(i + 1)
+		if 'a' <= c && c <= 'z' {
+			codes[c-'a'+'A'] = codes[c]
+		}
+	}
+	return codes
+}()
+
+// packedName holds a name of up to maxPackedName bytes as a number in base 40, whose digits are the nameCodes of its
+// characters. Since no digit is 0, different names never pack to the same value.
 type packedName uint64
 
-const maxPackedName = 8
+const packedBase = len(nameChars) + 1
+
+// maxPackedName is the most base 40 digits that always fit in 64 bits.
+const maxPackedName = 12
 
 type packedEntry struct {
 	name packedName
-	slot uint16 // textSlot if the entry is empty
+
+	// textSlot if the entry is empty
+	slot uint16
 }
 
 const textSlot = 0
 
-// MustTagSet returns a set of built-in tags. It panics if a name is repeated or
-// is not a built-in tag. Use [TagSet.With] to add custom tags.
+// MustTagSet returns a set of built-in tags. It panics if a name is repeated or is not a built-in tag. Use
+// [TagSet.With] to add custom tags.
 func MustTagSet(names ...string) *TagSet {
 	tags := make([]Tag, len(names))
 	for i, name := range names {
@@ -166,8 +262,7 @@ func MustTagSet(names ...string) *TagSet {
 }
 
 // With returns a new set containing the tags in s plus the given custom tags.
-// s is not modified. A custom tag may use a built-in tag's name if s does not
-// already include that tag.
+// s is not modified. A custom tag may use a built-in tag's name if s does not already include that tag.
 func (s *TagSet) With(custom ...Tag) (*TagSet, error) {
 	return newTagSet(slices.Concat(s.tags[1:], custom))
 }
@@ -238,10 +333,12 @@ func (s *TagSet) lookup(name string) (slot uint16, ok bool) {
 	if len(name) > maxPackedName {
 		return s.lookupLong(name)
 	}
+
 	packed, ok := packName(name)
 	if !ok {
 		return 0, false
 	}
+
 	mask := uint64(len(s.packed) - 1)
 	for i := packed.hash(); ; i++ {
 		e := &s.packed[i&mask]
@@ -264,24 +361,20 @@ func (s *TagSet) lookupLong(name string) (slot uint16, ok bool) {
 	return slot, ok
 }
 
-// packName lowercases and packs a name of at most maxPackedName bytes,
-// reporting whether it is a valid tag name.
+// packName packs a name of at most maxPackedName bytes, ignoring case, and returns whether it is a valid tag name.
 func packName(name string) (packed packedName, ok bool) {
 	for i := range len(name) {
-		c := name[i]
-		if !isNameByte(c) {
+		code := nameCodes[name[i]]
+		if code == 0 {
 			return 0, false
 		}
-		if 'A' <= c && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		packed = packed<<8 | packedName(c)
+		packed = packed*packedName(packedBase) + packedName(code)
 	}
 	return packed, len(name) > 0
 }
 
-// hash spreads out names that differ in only a few bits. The multiplier is
-// 2^64 divided by the golden ratio, and the high bits are the best mixed.
+// hash spreads out names that differ in only a few bits. The multiplier is 2^64 divided by the golden ratio, and the
+// high bits are the best mixed.
 func (n packedName) hash() uint64 { return uint64(n) * 0x9E3779B97F4A7C15 >> 32 }
 
 // foldName lowercases name into buf, reporting whether it is a valid tag name.

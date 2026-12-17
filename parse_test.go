@@ -39,7 +39,8 @@ func TestParse(t *testing.T) {
 		{"no space after quotes", `[quote="a"b=c]x`, `quote{"a"b=c}("x")`},
 		{"line break in tag", "[b\n][quote=a\nb][quote=\"a\nb\"]", "\"[b\n][quote=a\nb][quote=\"a\nb\"]\""},
 		{"too long", "[quote=" + long + "]x", `"[quote=` + long + `]x"`},
-		{"too many attributes", "[b" + strings.Repeat(" a=1", maxAttrs+1) + "]", `"[b` + strings.Repeat(" a=1", maxAttrs+1) + `]"`},
+		{"too many attributes", "[b" + strings.Repeat(" a=1", maxAttrs+1) + "]",
+			`"[b` + strings.Repeat(" a=1", maxAttrs+1) + `]"`},
 		{"tag inside broken tag", "[b [i]x[/i]", `"[b " i("x")`},
 
 		{"stray close", "x[/b]y", `"x[/b]y"`},
@@ -146,8 +147,8 @@ func TestParseReuse(t *testing.T) {
 	}
 }
 
-// checkDoc verifies that the tree accounts for every byte of the source
-// exactly once, and other invariants that hold for any input.
+// checkDoc verifies that the tree accounts for every byte of the source exactly once, and other invariants that hold
+// for any input.
 func checkDoc(t testing.TB, d *Doc) {
 	t.Helper()
 	var check func(first, end uint32, within span, depth int)
@@ -155,7 +156,8 @@ func checkDoc(t testing.TB, d *Doc) {
 		if depth > maxDepth {
 			t.Fatalf("depth %d exceeds limit", depth)
 		}
-		pos, prevText := within.start, false
+		pos := within.start
+		prevText := false
 		for i := first; i < end; i = d.nodes[i].next {
 			n := d.nodes[i]
 			if n.outer.start != pos || n.next <= i || n.next > end {

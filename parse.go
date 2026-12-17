@@ -2,27 +2,25 @@ package bbcode
 
 import "strings"
 
-// maxTagLen limits the length in bytes of one opening tag, including its
-// attributes. It bounds the work wasted on text that only looks like a tag.
+// maxTagLen limits the length in bytes of one opening tag, including its attributes. It bounds the work wasted on text
+// that only looks like a tag.
 const maxTagLen = 4096
 
-// Parse parses src, recognizing only the tags in set. It never fails: anything
-// that is not a valid tag is kept as text.
+// Parse parses src, recognizing only the tags in set. It never fails: anything that is not a valid tag is kept as text.
 //
-//   - Opening tags are [tag], [tag=option], [tag="option"] or
-//     [tag name=value other="value"]. A quoted option can be followed by
-//     attributes, while an unquoted one extends to the next ']'. Quotes may be
-//     single or double, there are no escapes, and a tag can't span lines.
-//   - A closing tag also closes any unclosed tags inside the one it matches.
-//     If it matches nothing, it is text.
-//   - Tags still open at the end of src are closed there, except that a tag
-//     with raw content is text if it has no closing tag.
+//   - Opening tags are [tag], [tag=option], [tag="option"] or [tag name=value other="value"]. A quoted option can be
+//     followed by attributes, while an unquoted one extends to the next ']'. Quotes may be single or double, there are
+//     no escapes, and a tag can't span lines.
+//   - A closing tag also closes any unclosed tags inside the one it matches. If it matches nothing, it is text.
+//   - Tags still open at the end of src are closed there, except that a tag with raw content is text if it has no
+//     closing tag.
 //
-// The returned Doc is valid until [Parser.Reset]. Parse panics if src is larger
-// than 4 GiB.
+// The returned Doc is valid until [Parser.Reset]. Parse panics if src is larger than 4 GiB.
 func (p *Parser) Parse(src string, set *TagSet) *Doc {
 	p.begin(src, set)
-	pos, textStart := 0, 0 // src[textStart:pos] is text not yet added
+	// src[textStart:pos] is text not yet added.
+	pos := 0
+	textStart := 0
 	for {
 		i := strings.IndexByte(src[pos:], '[')
 		if i < 0 {
@@ -31,7 +29,8 @@ func (p *Parser) Parse(src string, set *TagSet) *Doc {
 		pos += i
 		end, ok := p.parseTag(textStart, pos)
 		if ok {
-			pos, textStart = end, end
+			pos = end
+			textStart = end
 		} else {
 			pos++
 		}
@@ -40,10 +39,9 @@ func (p *Parser) Parse(src string, set *TagSet) *Doc {
 	return p.finish()
 }
 
-// parseTag handles the tag starting at src[start], if there is one, and returns
-// the position to resume from. If it reports true, it has also added the
-// pending text from textStart to start.
-func (p *Parser) parseTag(textStart, start int) (end int, ok bool) {
+// parseTag handles the tag starting at src[start], if there is one, and returns the position to resume from. If it
+// reports true, it has also added the pending text from textStart to start.
+func (p *Parser) parseTag(textStart int, start int) (end int, ok bool) {
 	src := p.src
 	pending := span{uint32(textStart), uint32(start)}
 
@@ -110,8 +108,8 @@ func (p *Parser) parseTag(textStart, start int) (end int, ok bool) {
 	return end, true
 }
 
-// parseAttrs parses what follows a tag name at src[pos], up to and including
-// the ']', without looking beyond limit. It returns the position after the ']'.
+// parseAttrs parses what follows a tag name at src[pos], up to and including the ']', without looking beyond limit. It
+// returns the position after the ']'.
 func (p *Parser) parseAttrs(pos, limit int) (end int, ok bool) {
 	src := p.src[:limit]
 	first := p.nextAttr()
@@ -125,7 +123,8 @@ func (p *Parser) parseAttrs(pos, limit int) (end int, ok bool) {
 			if n < 0 || strings.IndexByte(src[pos:pos+n], '\n') >= 0 {
 				return 0, false
 			}
-			value, next = span{uint32(pos), uint32(pos + n)}, pos+n
+			value = span{uint32(pos), uint32(pos + n)}
+			next = pos + n
 		}
 		p.addAttr(first, attr{value: value})
 		pos = next
@@ -164,9 +163,8 @@ func (p *Parser) parseAttrs(pos, limit int) (end int, ok bool) {
 	}
 }
 
-// quoted parses a quoted value at src[pos], returning the value without its
-// quotes and the position after it. The closing quote must be followed by a
-// blank or ']'.
+// quoted parses a quoted value at src[pos], returning the value without its quotes and the position after it. The
+// closing quote must be followed by a blank or ']'.
 func quoted(src string, pos int) (value span, end int, ok bool) {
 	if pos == len(src) || src[pos] != '"' && src[pos] != '\'' {
 		return span{}, 0, false
@@ -204,8 +202,7 @@ func (p *Parser) isRaw(slot uint16, firstAttr uint32) bool {
 
 // findClosing finds the first closing tag for slot at or after src[pos].
 func (p *Parser) findClosing(slot uint16, pos int) (closing span, ok bool) {
-	// Searching again after a failure would make input like "[code][code]..."
-	// take quadratic time.
+	// Searching again after a failure would make input like "[code][code]..." take quadratic time.
 	if p.slots[slot].noClosing {
 		return span{}, false
 	}
@@ -225,8 +222,7 @@ func (p *Parser) findClosing(slot uint16, pos int) (closing span, ok bool) {
 	}
 }
 
-// skipName returns the position after the name at src[pos], stopping early if
-// the name is too long to be valid.
+// skipName returns the position after the name at src[pos], stopping early if the name is too long to be valid.
 func skipName(src string, pos int) int {
 	limit := min(len(src), pos+maxTagName+1)
 	for pos < limit && isNameByte(src[pos]) {
@@ -236,8 +232,9 @@ func skipName(src string, pos int) int {
 }
 
 func isNameByte(c byte) bool {
-	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' ||
-		c == '-' || c == '_' || c == '*'
+	return nameCodes[c] != 0
 }
 
-func isBlank(c byte) bool { return c == ' ' || c == '\t' }
+func isBlank(c byte) bool {
+	return c == ' ' || c == '\t'
+}

@@ -2,14 +2,14 @@ package bbcode
 
 import (
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
 	"testing"
 	"unsafe"
 )
 
-// builder drives the parser's building blocks by hand, locating each piece of
-// source in order.
+// builder drives the parser's building blocks by hand, locating each piece of source in order.
 type builder struct {
 	t   testing.TB
 	p   *Parser
@@ -60,7 +60,7 @@ func build(t testing.TB, p *Parser, src string, f func(b *builder)) *Doc {
 	return p.finish()
 }
 
-var fullSet = MustTagSet(AllTags()...)
+var fullSet = MustTagSet(AllTagNames()...)
 
 // dump renders a tree as e.g. `b("x" quote{option name:value}("y"))`.
 func dump(nodes func(func(Node) bool)) string {
@@ -147,7 +147,8 @@ func TestMalformed(t *testing.T) {
 			t.Error("stray [/i] closed something")
 		}
 		p.addText(span{start, b.pos})
-		b.text("y") // joins the stray tag
+		// Joins the stray tag.
+		b.text("y")
 	})
 	if got, want := dump(d.Children()), `b(i("x")) "[/i]y"`; got != want {
 		t.Errorf("misnested: %s, want %s", got, want)
@@ -264,7 +265,7 @@ func TestNodeSize(t *testing.T) {
 }
 
 func TestTagSet(t *testing.T) {
-	for _, name := range AllTags() {
+	for _, name := range AllTagNames() {
 		slot, ok := fullSet.lookup(strings.ToUpper(name))
 		if !ok || fullSet.tags[slot].Name != name {
 			t.Errorf("lookup(%q) failed", name)
@@ -290,7 +291,7 @@ func TestTagSet(t *testing.T) {
 	}
 }
 
-// Names of up to 8 bytes are looked up differently from longer ones.
+// Names of up to maxPackedName bytes are looked up differently from longer ones.
 func TestLookupNameLengths(t *testing.T) {
 	var tags []Tag
 	for n := 1; n <= maxTagName; n++ {
@@ -309,7 +310,8 @@ func TestLookupNameLengths(t *testing.T) {
 			}
 		}
 		last := len(tag.Name) - 1
-		for _, name := range []string{tag.Name[:last] + "c", tag.Name[:last] + "\x00", tag.Name[:last] + "]", "\x00" + tag.Name} {
+		for _, name := range []string{tag.Name[:last] + "c", tag.Name[:last] + "\x00",
+			tag.Name[:last] + "]", "\x00" + tag.Name} {
 			if _, ok := set.lookup(name); ok {
 				t.Errorf("lookup(%q) succeeded", name)
 			}
@@ -317,6 +319,42 @@ func TestLookupNameLengths(t *testing.T) {
 	}
 	if _, ok := MustTagSet().lookup("b"); ok {
 		t.Error("found a tag in an empty set")
+	}
+}
+
+func TestNameCodes(t *testing.T) {
+	seen := make(map[uint8]byte)
+	for i := range 256 {
+		c := byte(i)
+		valid := 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' ||
+			c == '-' || c == '_' || c == '*'
+		code := nameCodes[c]
+		if (code != 0) != valid || int(code) >= packedBase {
+			t.Errorf("code for %q is %d", c, code)
+		}
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if other, ok := seen[code]; valid && ok && other != c {
+			t.Errorf("%q and %q share code %d", other, c, code)
+		}
+		seen[code] = c
+	}
+}
+
+// The largest packed name must not overflow, or different names could pack to the same value.
+func TestPackedNameFits(t *testing.T) {
+	largest := new(big.Int)
+	for range maxPackedName {
+		largest.Mul(largest, big.NewInt(int64(packedBase)))
+		largest.Add(largest, big.NewInt(int64(packedBase-1)))
+	}
+	if !largest.IsUint64() {
+		t.Fatalf("%d characters need %d bits", maxPackedName, largest.BitLen())
+	}
+	last := nameChars[len(nameChars)-1:]
+	if packed, ok := packName(strings.Repeat(last, maxPackedName)); !ok || uint64(packed) != largest.Uint64() {
+		t.Errorf("largest name packs to %d, %v, want %d", packed, ok, largest)
 	}
 }
 
@@ -340,12 +378,25 @@ func TestLookupManyTags(t *testing.T) {
 	}
 }
 
+func TestAllTagNames(t *testing.T) {
+	names := slices.DeleteFunc(AllTagNames(), func(name string) bool { return name == Image })
+	set := MustTagSet(names...)
+	if _, ok := set.lookup(Image); ok || len(set.tags) != len(fullSet.tags)-1 {
+		t.Errorf("set without images has %d tags, includes images: %v", len(set.tags)-1, ok)
+	}
+	// Modifying the names must not affect later calls.
+	if names := AllTagNames(); len(names) != len(builtins) || !slices.Contains(names, Image) {
+		t.Errorf("AllTagNames() = %q after modifying an earlier result", names)
+	}
+}
+
 func TestCustomTags(t *testing.T) {
 	basic := MustTagSet(Bold)
 	set, err := basic.With(
 		Tag{Name: "Dice"},
 		Tag{Name: "Roll", ItemOf: "DICE"},
-		Tag{Name: User}, // redefines a built-in tag that basic lacks
+		// Redefines a built-in tag that basic lacks.
+		Tag{Name: User},
 	)
 	if err != nil {
 		t.Fatal(err)
