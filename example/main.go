@@ -21,9 +21,11 @@ var (
 		// These need handlers that know about the site's users and media.
 		MustWithout(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery)
 	parsers bbcode.ParserPool
-	html    = bbcode.NewRendererPool(bbcode.Config[struct{}]{Handlers: bbcode.HTMLHandlers[struct{}]()})
+	html    = bbcode.NewRendererPool(bbcode.Config[struct{}]{
+		Handlers: bbcode.HTMLHandlers[struct{}]().MustHandle(tags),
+	})
 	preview = bbcode.NewRendererPool(bbcode.Config[struct{}]{
-		Handlers:  bbcode.PlainTextHandlers[struct{}](),
+		Handlers:  bbcode.PlainTextHandlers[struct{}]().MustHandle(tags),
 		LineBreak: " ",
 		MaxLen:    140,
 	})

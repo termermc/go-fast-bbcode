@@ -5,6 +5,13 @@ import (
 	"strings"
 )
 
+// EmptyHTMLHandlers returns HTML handlers without any tags, to add your own to using [Handlers.With]. Text is escaped.
+//
+// It is meant for sites whose tags have little in common with the built-in ones. Otherwise, start from [HTMLHandlers].
+func EmptyHTMLHandlers[T any]() Handlers[T] {
+	return Handlers[T]{}
+}
+
 // HTMLHandlers returns handlers that render the built-in tags as HTML.
 //
 // [User], [Media], [Attach] and [Gallery] have no handler, as what they refer to is up to the application, so they just
@@ -241,26 +248,26 @@ func htmlSize[T any](w *Writer[T], n Node) {
 }
 
 func htmlList[T any](w *Writer[T], n Node) {
-	open := "<ul>"
-	close := "</ul>"
+	opener := "<ul>"
+	closer := "</ul>"
 	switch kind, _ := n.Option(); kind {
 	case "1":
-		open = "<ol>"
-		close = "</ol>"
+		opener = "<ol>"
+		closer = "</ol>"
 	case "a":
-		open = `<ol type="a">`
-		close = "</ol>"
+		opener = `<ol type="a">`
+		closer = "</ol>"
 	case "A":
-		open = `<ol type="A">`
-		close = "</ol>"
+		opener = `<ol type="A">`
+		closer = "</ol>"
 	case "i":
-		open = `<ol type="i">`
-		close = "</ol>"
+		opener = `<ol type="i">`
+		closer = "</ol>"
 	case "I":
-		open = `<ol type="I">`
-		close = "</ol>"
+		opener = `<ol type="I">`
+		closer = "</ol>"
 	}
-	w.block(open, n, close)
+	w.block(opener, n, closer)
 }
 
 func htmlQuote[T any](w *Writer[T], n Node) {

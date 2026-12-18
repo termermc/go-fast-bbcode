@@ -34,7 +34,10 @@ var (
 	// Comments have fewer features than posts.
 	commentTags = postTags.MustWithout(bbcode.Image, bbcode.Heading)
 
-	handlers = bbcode.HTMLHandlers[PageData]().With("mention", renderMention)
+	// MustHandle makes sure that no tag was forgotten.
+	handlers = bbcode.HTMLHandlers[PageData]().
+			With("mention", renderMention).
+			MustHandle(postTags, commentTags)
 
 	html = bbcode.NewRendererPool(bbcode.Config[PageData]{Handlers: handlers})
 )
@@ -52,7 +55,7 @@ func Example_customTags() {
 	// [heading=1]Hi[/heading]<a href="/users/42">@alice</a> and [mention=7]y[/mention]
 }
 
-// Every tag should have a handler, even if it's nil. This is best checked in a test.
+// Every tag should have a handler, even if it's nil.
 func ExampleHandlers_Unhandled() {
 	typo := bbcode.HTMLHandlers[PageData]().With("mentoin", renderMention)
 

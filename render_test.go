@@ -465,3 +465,50 @@ func TestUnhandled(t *testing.T) {
 		t.Errorf("PlainTextHandlers: got %q", got)
 	}
 }
+
+func TestMustHandle(t *testing.T) {
+	user := MustTagSet(Bold, User)
+	custom := MustTagSet(User).MustWith(Tag{Name: "dice"})
+	h := HTMLHandlers[pageData]()
+
+	// Checking against nothing, or against sets that are all handled, returns working handlers.
+	h.MustHandle()
+	handled := h.With(User, renderUser).With("dice", nil).MustHandle(user, custom)
+	const want = "<strong>x</strong>"
+	if got := render(Config[pageData]{Handlers: handled}, "[b]x[/b]", testData); got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+
+	// Tags missing from several sets are only listed once.
+	defer func() {
+		if got, want := recover(), `bbcode: no handler for ["dice" "user"]`; got != want {
+			t.Errorf("panicked with %v, want %s", got, want)
+		}
+	}()
+	h.MustHandle(user, basicSet, custom)
+}
+
+func TestEmptyHandlers(t *testing.T) {
+	const src = "[b]a < b[/b]\n[i]c[/i]"
+	stars := Wrap[pageData]("*", "*")
+	for _, tt := range []struct {
+		name         string
+		handlers     Handlers[pageData]
+		empty, stars string
+	}{
+		{"HTML", EmptyHTMLHandlers[pageData](), "a &lt; b<br>c", "*a &lt; b*<br>c"},
+		{"plain text", EmptyPlainTextHandlers[pageData](), "a < b\nc", "*a < b*\nc"},
+	} {
+		if got := render(Config[pageData]{Handlers: tt.handlers}, src, testData); got != tt.empty {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.empty)
+		}
+		// With must keep the kind of output.
+		withBold := tt.handlers.With(Bold, stars)
+		if got := render(Config[pageData]{Handlers: withBold}, src, testData); got != tt.stars {
+			t.Errorf("%s with bold: got %q, want %q", tt.name, got, tt.stars)
+		}
+		if got, want := tt.handlers.Unhandled(basicSet), []string{Bold, Italic}; !slices.Equal(got, want) {
+			t.Errorf("%s: Unhandled() = %q, want %q", tt.name, got, want)
+		}
+	}
+}

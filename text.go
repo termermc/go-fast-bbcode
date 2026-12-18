@@ -1,5 +1,16 @@
 package bbcode
 
+// EmptyPlainTextHandlers returns plain-text handlers without any tags, to add your own to using [Handlers.With].
+//
+// It is meant for sites whose tags have little in common with the built-in ones. Otherwise, start from
+// [PlainTextHandlers].
+//
+// The output is not escaped, so it must not be put in a page as it is. The [html/template] package escapes it by
+// default.
+func EmptyPlainTextHandlers[T any]() Handlers[T] {
+	return Handlers[T]{plain: true}
+}
+
 // PlainTextHandlers returns handlers that render the built-in tags as plain text, for things like previews and
 // notifications.
 //
@@ -9,18 +20,21 @@ package bbcode
 // The output is not escaped, so it must not be put in a page as it is. The [html/template] package escapes it by
 // default.
 func PlainTextHandlers[T any]() Handlers[T] {
-	h := Handlers[T]{plain: true, byName: map[string]Handler[T]{
-		Image:         Omit[T],
-		Media:         Omit[T],
-		Attach:        Omit[T],
-		Gallery:       Omit[T],
-		InlineSpoiler: textSpoiler[T],
-		Spoiler: func(w *Writer[T], n Node) {
-			w.Edge()
-			textSpoiler(w, n)
-			w.Edge()
+	h := Handlers[T]{
+		plain: true,
+		byName: map[string]Handler[T]{
+			Image:         Omit[T],
+			Media:         Omit[T],
+			Attach:        Omit[T],
+			Gallery:       Omit[T],
+			InlineSpoiler: textSpoiler[T],
+			Spoiler: func(w *Writer[T], n Node) {
+				w.Edge()
+				textSpoiler(w, n)
+				w.Edge()
+			},
 		},
-	}}
+	}
 	for _, tag := range []string{List, ListItem, Left, Center, Right, Quote, Code, Indent,
 		Table, TableRow, TableHeader, TableCell, Heading} {
 		h.byName[tag] = textBlock[T]

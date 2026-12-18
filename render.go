@@ -1,6 +1,7 @@
 package bbcode
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -16,7 +17,8 @@ type Handler[T any] func(w *Writer[T], n Node)
 // Handlers maps tag names to handlers. Tags without one just show their contents. Handlers never change once built, so
 // they can be shared freely.
 //
-// The zero value has no handlers and escapes text as HTML.
+// Start from [HTMLHandlers] or [PlainTextHandlers], or from [EmptyHTMLHandlers] or [EmptyPlainTextHandlers] to handle
+// every tag yourself. The zero value is the same as [EmptyHTMLHandlers].
 type Handlers[T any] struct {
 	byName map[string]Handler[T]
 
@@ -40,8 +42,8 @@ func (h Handlers[T]) With(tag string, handler Handler[T]) Handlers[T] {
 }
 
 // Unhandled returns the names of the tags in set that h has no handler for, in alphabetical order. These just show
-// their contents, so a forgotten handler or a typo in its tag name is easy to miss. It is a good idea to check that
-// this returns nothing in a test.
+// their contents, so a forgotten handler or a typo in its tag name is easy to miss. Use [Handlers.MustHandle] to check
+// for them when the program starts.
 //
 // If a tag should just show its contents, use [Handlers.With] to give it a nil handler, and it won't be returned.
 func (h Handlers[T]) Unhandled(set *TagSet) []string {
@@ -53,6 +55,20 @@ func (h Handlers[T]) Unhandled(set *TagSet) []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// MustHandle returns h unchanged, but panics if [Handlers.Unhandled] returns any tags for any of the given sets. It is
+// meant for handlers in package-level variables, so that a missing one stops the program from starting.
+func (h Handlers[T]) MustHandle(sets ...*TagSet) Handlers[T] {
+	var missing []string
+	for _, set := range sets {
+		missing = append(missing, h.Unhandled(set)...)
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		panic(fmt.Sprintf("bbcode: no handler for %q", slices.Compact(missing)))
+	}
+	return h
 }
 
 // Config configures a [Renderer].
@@ -102,7 +118,10 @@ func NewRenderer[T any](config Config[T]) *Renderer[T] {
 			config.LineBreak = "\n"
 		}
 	}
-	return &Renderer[T]{config: config, tables: make(map[*TagSet][]Handler[T])}
+	return &Renderer[T]{
+		config: config,
+		tables: make(map[*TagSet][]Handler[T]),
+	}
 }
 
 // Append renders doc and appends the result to dst, returning the extended slice. Line breaks at the very start and end
