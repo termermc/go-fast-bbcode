@@ -15,7 +15,7 @@ type pageData struct {
 func renderUser(w *WriterData[pageData], n Node) {
 	id, _ := n.Option()
 	name, ok := w.Data.users[id]
-	if !ok || w.IsInside(URL) {
+	if !ok || w.IsInsideCategory(CategoryLink) {
 		w.Text(n.Content())
 		return
 	}
@@ -157,6 +157,31 @@ func TestHTML(t *testing.T) {
 	}
 }
 
+func TestCustomCategories(t *testing.T) {
+	tags := fullSet.MustWith(
+		Tag{Name: "link", Category: CategoryLink},
+		Tag{Name: "button", Category: CategoryClickable},
+		Tag{Name: "title", Category: CategoryHeading},
+	)
+	r := NewRenderer(Config{Handlers: HTMLHandlers().
+		With("link", LinkHandler(nil)).
+		With("button", Wrap("<button>", "</button>")).
+		With("title", WrapBlock("<h1>", "</h1>"))})
+	const open = `<a href="http://a.b" rel="nofollow ugc">`
+	for _, tt := range []struct{ src, want string }{
+		{"[link=http://a.b]x[url=http://c.d]y[/url][/link]", open + "xy</a>"},
+		{"[link=http://a.b]x[b][email=a@b.c]y[/email][/b][/link]", open + "x<strong>y</strong></a>"},
+		{"[url=http://a.b]x[link=http://c.d]y[/link][/url]", open + "xy</a>"},
+		{"[link=http://a.b]x[/link][link=http://a.b]y[/link]", open + "x</a>" + open + "y</a>"},
+		{"[url=http://a.b][b][button]x[/button][/b][/url]", "<strong><button>x</button></strong>"},
+		{"[title]a[heading=1]b[/heading][/title]", "<h1>ab</h1>"},
+	} {
+		if got := string(r.Append(nil, NewParser().Parse(tt.src, tags))); got != tt.want {
+			t.Errorf("%q\n got %s\nwant %s", tt.src, got, tt.want)
+		}
+	}
+}
+
 func TestImageProxy(t *testing.T) {
 	data := pageData{proxy: true}
 	got := render(ConfigData[pageData]{Handlers: postHTML}, "[img]https://x.y/a&b[/img]", data)
@@ -204,8 +229,8 @@ func TestPlainText(t *testing.T) {
 }
 
 func TestMaxLen(t *testing.T) {
-	plain := ConfigData[pageData]{Handlers: PlainTextHandlersData[pageData](), LineBreak: " "}
-	html := ConfigData[pageData]{Handlers: postHTML}
+	plainStr := ConfigData[pageData]{Handlers: PlainTextHandlersData[pageData](), LineBreak: " "}
+	htmlStr := ConfigData[pageData]{Handlers: postHTML}
 	for _, tt := range []struct {
 		c         ConfigData[pageData]
 		src       string
@@ -213,18 +238,18 @@ func TestMaxLen(t *testing.T) {
 		want      string
 		truncated bool
 	}{
-		{plain, "hello world", 11, "hello world", false},
-		{plain, "hello world  ", 11, "hello world", false},
-		{plain, "hello world", 10, "hello worl", true},
+		{plainStr, "hello world", 11, "hello world", false},
+		{plainStr, "hello world  ", 11, "hello world", false},
+		{plainStr, "hello world", 10, "hello worl", true},
 		// No trailing space.
-		{plain, "hello world", 6, "hello", true},
-		{plain, "日本語", 2, "日本", true},
-		{plain, "[b]ab[/b][i]cd[/i]", 3, "abc", true},
-		{html, "[b]a<b[i]cd[/i]e[/b]f", 4, "<strong>a&lt;b<em>c</em></strong>", true},
-		{html, "[url=https://example.com/]abc[/url]", 1,
+		{plainStr, "hello world", 6, "hello", true},
+		{plainStr, "日本語", 2, "日本", true},
+		{plainStr, "[b]ab[/b][i]cd[/i]", 3, "abc", true},
+		{htmlStr, "[b]a<b[i]cd[/i]e[/b]f", 4, "<strong>a&lt;b<em>c</em></strong>", true},
+		{htmlStr, "[url=https://example.com/]abc[/url]", 1,
 			`<a href="https://example.com/" rel="nofollow ugc">a</a>`, true},
-		{html, "[list][*]ab[*]cd[/list]x", 2, "<ul><li>ab</li><li></li></ul>", true},
-		{html, "[table][tr][td]ab[/td][td]c[/td][/tr][/table]", 1, "<table><tr><td>a</td></tr></table>", true},
+		{htmlStr, "[list][*]ab[*]cd[/list]x", 2, "<ul><li>ab</li><li></li></ul>", true},
+		{htmlStr, "[table][tr][td]ab[/td][td]c[/td][/tr][/table]", 1, "<table><tr><td>a</td></tr></table>", true},
 	} {
 		tt.c.MaxLen = tt.max
 		r := NewRendererData(tt.c)

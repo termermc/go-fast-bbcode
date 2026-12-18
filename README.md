@@ -92,6 +92,51 @@ var postTags = bbcode.MustTagSet(bbcode.AllTagNames()...).
 	)
 ```
 
+### Tag categories
+
+Some tags can't be inside each other. For example, browsers don't allow links inside links. The built-in handlers
+recognize such tags by their category, so give your own tags the ones that apply:
+
+```go
+bbcode.Tag{Name: "link", Category: bbcode.CategoryLink}
+```
+
+| Category            | For tags that             | Effect in the built-in handlers               | Built-in tags  |
+|---------------------|---------------------------|-----------------------------------------------|----------------|
+| `CategoryLink`      | are shown as links        | Links inside them only show their contents    | `url`, `email` |
+| `CategoryClickable` | do something when clicked | Links around them only show their contents    | `ispoiler`     |
+| `CategoryHeading`   | are shown as headings     | Headings inside them only show their contents | `heading`      |
+
+Categories are bit flags, so a tag can have several, such as `CategoryLink | CategoryHeading`. The lower 32 bits are
+reserved for this package. The upper 32 are yours, starting from `CategoryCustom`, to make rules of your own:
+
+```go
+const (
+	CategoryGame bbcode.TagCategory = bbcode.CategoryCustom << iota
+	CategoryEmbed
+)
+
+var postTags = bbcode.MustTagSet(bbcode.AllTagNames()...).
+	MustWith(
+		bbcode.Tag{Name: "dice", Category: CategoryGame},
+		bbcode.Tag{Name: "poll", Category: CategoryGame | CategoryEmbed},
+	)
+
+// Games can't be inside each other.
+func renderDice(w *bbcode.Writer, n bbcode.Node) {
+	if w.IsInsideCategory(CategoryGame) {
+		w.Children(n)
+		return
+	}
+	w.Raw(`<span class="dice">`)
+	w.Children(n)
+	w.Raw("</span>")
+}
+```
+
+`IsInsideCategory` and `ContainsCategory` are also available on nodes. Given several categories, they look for tags in
+any of them.
+
 ## Changing how tags look
 
 Each tag is rendered by a handler. `HTMLHandlers` implements renderers for all built-in tags.

@@ -336,6 +336,12 @@ func (w *WriterData[T]) IsInside(tag string) bool {
 	return w.current != noParent && Node{w.doc, w.current}.IsInside(tag)
 }
 
+// IsInsideCategory reports whether the node being rendered is inside a tag in any of the given categories, at any
+// depth.
+func (w *WriterData[T]) IsInsideCategory(category TagCategory) bool {
+	return w.current != noParent && Node{w.doc, w.current}.IsInsideCategory(category)
+}
+
 // Raw writes markup as it is. It must never be given untrusted text.
 func (w *WriterData[T]) Raw(markup string) {
 	if !w.truncated {

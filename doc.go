@@ -146,6 +146,17 @@ func (n Node) Contains(tag string) bool {
 	return false
 }
 
+// ContainsCategory reports whether there is a tag in any of the given categories inside n, at any depth.
+func (n Node) ContainsCategory(category TagCategory) bool {
+	tags := n.doc.set.tags
+	for _, d := range n.doc.nodes[n.index+1 : n.data().next] {
+		if tags[d.slot].Category&category != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // IsInside reports whether the node is inside a tag with the given name, at any depth. For example, it can tell whether
 // a mention is part of a quote.
 func (n Node) IsInside(tag string) bool {
@@ -160,6 +171,19 @@ func (n Node) IsInside(tag string) bool {
 	for parent != noParent {
 		d := &n.doc.nodes[parent]
 		if d.slot == slot {
+			return true
+		}
+		parent = d.parent
+	}
+	return false
+}
+
+// IsInsideCategory reports whether the node is inside a tag in any of the given categories, at any depth.
+func (n Node) IsInsideCategory(category TagCategory) bool {
+	tags := n.doc.set.tags
+	for parent := n.data().parent; parent != noParent; {
+		d := &n.doc.nodes[parent]
+		if tags[d.slot].Category&category != 0 {
 			return true
 		}
 		parent = d.parent

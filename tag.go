@@ -127,6 +127,33 @@ const (
 	ContentRawUnlessRich
 )
 
+// TagCategory is a set of flags that say what kind of tag a [Tag] is. Handlers use them to enforce rules such as "no
+// links inside links" without knowing the name of every tag. Combine categories using the | operator.
+//
+// The lower 32 bits are reserved for this package, including those that have no meaning yet. The upper 32 bits are for
+// defining your own categories, starting from [CategoryCustom].
+type TagCategory uint64
+
+const (
+	// CategoryLink is for tags that are shown as links, which can't be inside each other. [URL] and [Email] have it.
+	CategoryLink TagCategory = 1 << iota
+
+	// CategoryClickable is for tags that do something when clicked, so can't be inside a link. [InlineSpoiler] has it.
+	// Links don't need it.
+	CategoryClickable
+
+	// CategoryHeading is for tags that are shown as headings, which can't be inside each other. [Heading] has it.
+	CategoryHeading
+)
+
+// CategoryCustom is the first category that isn't reserved for this package. Use it to define your own:
+//
+//	const (
+//		CategoryGame bbcode.TagCategory = bbcode.CategoryCustom << iota
+//		CategoryEmbed
+//	)
+const CategoryCustom TagCategory = 1 << 32
+
 // Tag defines how a tag is recognized and parsed.
 type Tag struct {
 	// Name identifies the tag, ignoring ASCII case. It may contain ASCII letters, digits, '-', '_' and '*', up to 32
@@ -138,6 +165,9 @@ type Tag struct {
 	// ItemOf, if set, names a container tag that this is an item of, as [*] is of [list]. An item is only recognized
 	// inside its container, and ends at the next item or at the end of the container.
 	ItemOf string
+
+	// Category is the categories that the tag belongs to, if any. It doesn't affect parsing, only what handlers do.
+	Category TagCategory
 }
 
 var builtins = []Tag{
@@ -148,8 +178,8 @@ var builtins = []Tag{
 	{Name: Color},
 	{Name: Font},
 	{Name: Size},
-	{Name: URL, Content: ContentRawWithoutOption},
-	{Name: Email, Content: ContentRawWithoutOption},
+	{Name: URL, Content: ContentRawWithoutOption, Category: CategoryLink},
+	{Name: Email, Content: ContentRawWithoutOption, Category: CategoryLink},
 	{Name: User, Content: ContentRaw},
 	{Name: Image, Content: ContentRaw},
 	{Name: Media, Content: ContentRaw},
@@ -160,7 +190,7 @@ var builtins = []Tag{
 	{Name: Right},
 	{Name: Quote},
 	{Name: Spoiler},
-	{Name: InlineSpoiler},
+	{Name: InlineSpoiler, Category: CategoryClickable},
 	{Name: Code, Content: ContentRawUnlessRich},
 	{Name: InlineCode, Content: ContentRawUnlessRich},
 	{Name: Indent},
@@ -168,7 +198,7 @@ var builtins = []Tag{
 	{Name: TableRow},
 	{Name: TableHeader},
 	{Name: TableCell},
-	{Name: Heading},
+	{Name: Heading, Category: CategoryHeading},
 	{Name: Plain, Content: ContentRaw},
 	{Name: Attach, Content: ContentRaw},
 	{Name: Gallery},
@@ -267,6 +297,7 @@ func MustTagSet(names ...string) *TagSet {
 
 // With returns a new set containing the tags in s plus the given custom tags.
 // s is not modified. A custom tag may use a built-in tag's name if s does not already include that tag.
+// It then gets nothing from the built-in tag, including its Category.
 func (s *TagSet) With(custom ...Tag) (*TagSet, error) {
 	return buildTagSet(slices.Concat(s.tags[1:], custom))
 }

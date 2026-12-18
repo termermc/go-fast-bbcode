@@ -107,8 +107,10 @@ func (f RewriterData[T]) apply(w *WriterData[T], u ParsedURL, ok bool) (url stri
 
 // LinkHandler returns a handler for tags like [URL], which have their target either as an option or as their contents.
 // A target without a scheme is taken to be https, as [ParseLink] describes. If the URL is unsafe or rewrite turns it
-// down, only the contents are shown. The same goes for a link around an [InlineSpoiler], as clicking it must reveal the
-// spoiler. rewrite may be nil.
+// down, only the contents are shown. The same goes for a link inside a tag in [CategoryLink], or around one in
+// [CategoryClickable], such as [InlineSpoiler], as clicking it must reveal the spoiler. rewrite may be nil.
+//
+// Custom tags that use this handler should be in [CategoryLink], so that other links inside them aren't shown as links.
 func LinkHandler(rewrite Rewriter) Handler {
 	return LinkHandlerData[struct{}](rewrite)
 }
@@ -182,10 +184,10 @@ func writeImageSize[T any](w *WriterData[T], n Node, name string) {
 	w.Raw(`"`)
 }
 
-// canLink reports whether n may be a link. Browsers don't allow links inside links, and clicking an inline spoiler must
-// reveal it, not follow a link.
+// canLink reports whether n may be a link. Browsers don't allow links inside links, and clicking something like
+// an inline spoiler must reveal it, not follow a link.
 func canLink[T any](w *WriterData[T], n Node) bool {
-	return !w.IsInside(URL) && !w.IsInside(Email) && !n.Contains(InlineSpoiler)
+	return !w.IsInsideCategory(CategoryLink) && !n.ContainsCategory(CategoryClickable)
 }
 
 func htmlEmail[T any](w *WriterData[T], n Node) {
@@ -439,7 +441,7 @@ func writeOnly[T any](w *WriterData[T], n Node, open, close, a, b string) {
 }
 
 func htmlHeading[T any](w *WriterData[T], n Node) {
-	if w.IsInside(Heading) {
+	if w.IsInsideCategory(CategoryHeading) {
 		// Not allowed by browsers.
 		w.Children(n)
 		return

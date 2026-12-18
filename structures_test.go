@@ -150,6 +150,51 @@ func TestIntAttr(t *testing.T) {
 	t.Fatal("no image found")
 }
 
+func TestCategories(t *testing.T) {
+	const (
+		game TagCategory = CategoryCustom << iota
+		embed
+		unused
+	)
+	set := fullSet.MustWith(Tag{Name: "dice", Category: game}, Tag{Name: "poll", Category: game | embed})
+	p := NewParser()
+	// Parents are relative to each document, so check one that isn't the parser's first.
+	p.Parse("[b]x[/b]", set)
+	d := p.Parse("[dice][b][poll][i]x[/i][/poll][/b][/dice][u]y[/u]", set)
+	for _, tt := range []struct {
+		tag              string
+		category         TagCategory
+		inside, contains bool
+	}{
+		{"dice", game, false, true},
+		{"dice", embed, false, true},
+		{"b", game, true, true},
+		{"b", embed, false, true},
+		{"b", embed | unused, false, true},
+		{"poll", game, true, false},
+		{"i", embed, true, false},
+		{"i", unused | CategoryLink, false, false},
+		{"i", 0, false, false},
+		{"u", game | embed, false, false},
+	} {
+		for n := range d.All(tt.tag) {
+			if got := n.IsInsideCategory(tt.category); got != tt.inside {
+				t.Errorf("%s: IsInsideCategory(%#x) = %v", tt.tag, uint64(tt.category), got)
+			}
+			if got := n.ContainsCategory(tt.category); got != tt.contains {
+				t.Errorf("%s: ContainsCategory(%#x) = %v", tt.tag, uint64(tt.category), got)
+			}
+		}
+	}
+
+	// Built-in tags must leave the custom bits alone.
+	for _, tag := range builtins {
+		if tag.Category >= CategoryCustom {
+			t.Errorf("%s has custom category %#x", tag.Name, uint64(tag.Category))
+		}
+	}
+}
+
 func TestIsInside(t *testing.T) {
 	const src = "[user=1]a[/user][quote][user=2]b[/user][b][user=3]c[/user][/b][/quote][user=4]d[/user]"
 	p := NewParser()
