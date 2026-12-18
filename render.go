@@ -73,6 +73,8 @@ type Config[T any] struct {
 // Renderer renders documents. It must not be used by more than one goroutine at a time, nor by a handler that it is
 // running. A [RendererPool] can lease one to each goroutine.
 type Renderer[T any] struct {
+	_ cacheLinePad
+
 	config Config[T]
 	w      Writer[T]
 
@@ -88,6 +90,8 @@ type Renderer[T any] struct {
 
 	// Where Release returns this to, or nil if it isn't on lease.
 	pool *RendererPool[T]
+
+	_ cacheLinePad
 }
 
 // NewRenderer returns a [Renderer] with the given configuration.

@@ -23,6 +23,8 @@ const (
 // A Parser must not be used by more than one goroutine at a time, but a [ParserPool] can lease one to each. The zero
 // value is ready to use.
 type Parser struct {
+	_ cacheLinePad
+
 	// Storage shared by all documents since the last Reset. If one of these grows, earlier documents simply keep using
 	// the old backing array.
 
@@ -47,7 +49,16 @@ type Parser struct {
 
 	// Where Release returns this to, or nil if it isn't on lease.
 	pool *ParserPool
+
+	_ cacheLinePad
 }
+
+// cacheLinePad goes before and after the fields of a Parser or Renderer, which change all the time. Without it, another
+// object could share a cache line with them, and if a different CPU kept writing to that object, the two CPUs would
+// keep taking the cache line from each other. This made parsing on many threads up to a third slower.
+//
+// It is two cache lines long, as some CPUs fetch cache lines in pairs.
+type cacheLinePad [128]byte
 
 // slotState is what the parser tracks about each tag in the set.
 type slotState struct {
