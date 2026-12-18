@@ -185,7 +185,9 @@ func (p *Parser) addAttr(first uint32, a attr) bool {
 }
 
 // dropAttrs discards attributes from index first on, for when what looked like a tag turns out to be text.
-func (p *Parser) dropAttrs(first uint32) { p.attrs = p.attrs[:p.attrBase+int(first)] }
+func (p *Parser) dropAttrs(first uint32) {
+	p.attrs = p.attrs[:p.attrBase+int(first)]
+}
 
 // openTag opens a tag whose opening tag spans tag in the source and whose attributes began at index firstAttr. It
 // reports false, changing nothing, if tags are nested too deeply.

@@ -12,7 +12,11 @@ var basicSet = MustTagSet(Bold, Italic)
 
 func TestParse(t *testing.T) {
 	long := strings.Repeat("x", maxTagLen)
-	for _, tt := range []struct{ name, src, want string }{
+	for _, tt := range []struct {
+		name string
+		src  string
+		want string
+	}{
 		{"empty", "", ``},
 		{"text", "hello", `"hello"`},
 		{"nested", "a[b]b[i]c[/i][/b]d", `"a" b("b" i("c")) "d"`},
@@ -142,7 +146,12 @@ func TestParseReuse(t *testing.T) {
 		}
 		p.Reset()
 	}
-	if n := testing.AllocsPerRun(100, func() { p.Parse(benchSrc, fullSet); p.Reset() }); n != 0 {
+
+	n := testing.AllocsPerRun(100, func() {
+		p.Parse(benchSrc, fullSet)
+		p.Reset()
+	})
+	if n != 0 {
 		t.Errorf("%v allocs per warm parse, want 0", n)
 	}
 }

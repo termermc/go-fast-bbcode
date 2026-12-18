@@ -60,7 +60,9 @@ func PlainTextHandlersData[T any]() HandlersData[T] {
 // Omit is a [Handler] or [HandlerData] that shows nothing.
 func Omit[T any](*WriterData[T], Node) {}
 
-func textSpoiler[T any](w *WriterData[T], _ Node) { w.Text("[spoiler]") }
+func textSpoiler[T any](w *WriterData[T], _ Node) {
+	w.Text("[spoiler]")
+}
 
 // textBlock puts a tag's contents on their own line.
 func textBlock[T any](w *WriterData[T], n Node) {

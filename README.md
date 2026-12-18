@@ -113,9 +113,13 @@ A handler writes to a `Writer`:
 
 - `w.Raw` writes raw output, unescaped. Never use it for user input.
 - `w.Text` writes text, escaped. Suitable for user input.
-- `w.Attr` writes the value of an HTML attribute, escaped.
+- `w.Attr` writes the value of an HTML attribute, escaped. `w.IntAttr` does the same for integers.
 - `w.Children(n)` writes the tag's contents, rendered with their own handlers. Leave it out to drop them.
 - `w.AsWritten(n)` shows the tag as the user typed it, escaped. It's useful as a fallback when a tag isn't valid.
+- `w.Block(open, n, close)` writes the tag's contents with markup around them that starts a new line, such as a `<div>`.
+
+It reads the tag from a `Node`: `n.Option()` is the value in `[tag=value]`, `n.Attr("name")` the value in
+`[tag name=value]`, and `n.Content()` the source of its contents. `n.IntAttr("name")` only accepts integers.
 
 `Wrap` and `WrapBlock` make handlers that put fixed markup around a tag's contents, and `Omit` hides a tag completely.
 
@@ -282,6 +286,10 @@ Plain text isn't escaped, so let `html/template` escape it, as it does for strin
 `[url]` accepts `http:`, `https:` and `mailto:` URLs, and adds `https://` to links without a scheme, such as
 `example.com`.
 `[img]` only accepts full `http:` and `https:` URLs. Anything else is shown as text.
+
+Images can be given a size in pixels, as in `[img width=100 height=50]https://example.com/a.png[/img]`. Either may be
+left out, and values that aren't whole numbers from 1 to 9999 are ignored. With the included stylesheet, images are
+scaled to fit that size without being stretched, and are never wider than the page allows.
 
 To change URLs, such as to send images from other sites through your own proxy, give `ImageHandler` or `LinkHandler`
 a function that returns the URL to use, or `false` to turn it down:

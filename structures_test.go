@@ -35,7 +35,10 @@ func (b *builder) slot(name string) uint16 {
 	return slot
 }
 
-func (b *builder) text(s string) { b.t.Helper(); b.p.addText(b.take(s)) }
+func (b *builder) text(s string) {
+	b.t.Helper()
+	b.p.addText(b.take(s))
+}
 
 func (b *builder) openTag(name, option string) bool {
 	b.t.Helper()
@@ -125,6 +128,26 @@ func TestDoc(t *testing.T) {
 			t.Error("bold has an option")
 		}
 	}
+}
+
+func TestIntAttr(t *testing.T) {
+	const src = `[img="7" a=12 b=-3 c=1.5 d=5px e='' f=99999999999999999999 g=0x10]x[/img]`
+	for n := range NewParser().Parse(src, fullSet).All(Image) {
+		for _, tt := range []struct {
+			name string
+			want int
+			ok   bool
+		}{
+			{"", 7, true}, {"a", 12, true}, {"A", 12, true}, {"b", -3, true}, {"c", 0, false}, {"d", 0, false},
+			{"e", 0, false}, {"f", 0, false}, {"g", 0, false}, {"missing", 0, false},
+		} {
+			if got, ok := n.IntAttr(tt.name); got != tt.want || ok != tt.ok {
+				t.Errorf("IntAttr(%q) = %d, %v, want %d, %v", tt.name, got, ok, tt.want, tt.ok)
+			}
+		}
+		return
+	}
+	t.Fatal("no image found")
 }
 
 func TestIsInside(t *testing.T) {
@@ -500,10 +523,14 @@ func TestWithout(t *testing.T) {
 func TestTagSetErrors(t *testing.T) {
 	bold := MustTagSet(Bold)
 	newSet := func(names ...string) func() (*TagSet, error) {
-		return func() (*TagSet, error) { return NewTagSet(names...) }
+		return func() (*TagSet, error) {
+			return NewTagSet(names...)
+		}
 	}
 	without := func(names ...string) func() (*TagSet, error) {
-		return func() (*TagSet, error) { return bold.Without(names...) }
+		return func() (*TagSet, error) {
+			return bold.Without(names...)
+		}
 	}
 	for name, f := range map[string]func() (*TagSet, error){
 		"NewTagSet with text":                newSet(Text),
@@ -521,9 +548,15 @@ func TestTagSetErrors(t *testing.T) {
 
 func TestTagSetPanics(t *testing.T) {
 	for name, f := range map[string]func(){
-		"MustTagSet":  func() { MustTagSet("dice") },
-		"MustWith":    func() { MustTagSet(Bold).MustWith(Tag{Name: Bold}) },
-		"MustWithout": func() { MustTagSet(Bold).MustWithout(Italic) },
+		"MustTagSet": func() {
+			MustTagSet("dice")
+		},
+		"MustWith": func() {
+			MustTagSet(Bold).MustWith(Tag{Name: Bold})
+		},
+		"MustWithout": func() {
+			MustTagSet(Bold).MustWithout(Italic)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {

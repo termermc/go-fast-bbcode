@@ -10,7 +10,10 @@ const benchSentence = "The quick brown fox jumps over the lazy dog, " +
 	"then stops to think about what it has done and why. "
 
 // benchPosts are different kinds of posts, from the simplest to the most demanding.
-var benchPosts = []struct{ name, src string }{
+var benchPosts = []struct {
+	name string
+	src  string
+}{
 	{"one-liner", "lol same, thanks for posting"},
 	{"plain", strings.TrimSpace(strings.Repeat(benchSentence, 3))},
 	{"reply", "[user=42]Bob[/user] I agree, [b]this[/b] is the way to go: [url]https://example.com/thread/123[/url]"},

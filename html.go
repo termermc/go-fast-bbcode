@@ -85,17 +85,9 @@ func WrapBlock(open, close string) Handler {
 
 // WrapBlockData is like [WrapBlock], for use with handlers that use the caller's own data.
 func WrapBlockData[T any](open, close string) HandlerData[T] {
-	return func(w *WriterData[T], n Node) { w.block(open, n, close) }
-}
-
-func (w *WriterData[T]) block(open string, n Node, close string) {
-	w.Edge()
-	w.Raw(open)
-	w.Edge()
-	w.Children(n)
-	w.Edge()
-	w.Raw(close)
-	w.Edge()
+	return func(w *WriterData[T], n Node) {
+		w.Block(open, n, close)
+	}
 }
 
 // Rewriter decides what to do with a URL. It returns the URL to use, or false to not use one at all. To keep the
@@ -128,7 +120,7 @@ func LinkHandlerData[T any](rewrite RewriterData[T]) HandlerData[T] {
 		if !ok {
 			target = n.Content()
 		}
-		if !w.canLink(n) || w.IsInside(n.Tag()) {
+		if !canLink(w, n) || w.IsInside(n.Tag()) {
 			w.Children(n)
 			return
 		}
@@ -146,8 +138,14 @@ func LinkHandlerData[T any](rewrite RewriterData[T]) HandlerData[T] {
 	}
 }
 
+// maxImageSize is the largest width or height that a post can give an image.
+const maxImageSize = 9999
+
 // ImageHandler returns a handler for tags like [Image], which have an http or https URL as their contents. If the
 // URL is anything else or rewrite turns it down, it is shown as text. rewrite may be nil.
+//
+// The size can be set in pixels, as in [img width=100 height=50]. Either may be left out, and values that aren't whole
+// numbers from 1 to 9999 are ignored.
 func ImageHandler(rewrite Rewriter) Handler {
 	return ImageHandlerData[struct{}](rewrite)
 }
@@ -164,13 +162,29 @@ func ImageHandlerData[T any](rewrite RewriterData[T]) HandlerData[T] {
 		}
 		w.Raw(`<img src="`)
 		w.Attr(url)
-		w.Raw(`" alt="" loading="lazy">`)
+		w.Raw(`" alt=""`)
+		writeImageSize(w, n, "width")
+		writeImageSize(w, n, "height")
+		w.Raw(` loading="lazy">`)
 	}
+}
+
+// writeImageSize writes n's attribute with the given name as an HTML attribute, if it is a valid size in pixels.
+func writeImageSize[T any](w *WriterData[T], n Node, name string) {
+	size, ok := n.IntAttr(name)
+	if !ok || size < 1 || size > maxImageSize {
+		return
+	}
+	w.Raw(" ")
+	w.Raw(name)
+	w.Raw(`="`)
+	w.IntAttr(size)
+	w.Raw(`"`)
 }
 
 // canLink reports whether n may be a link. Browsers don't allow links inside links, and clicking an inline spoiler must
 // reveal it, not follow a link.
-func (w *WriterData[T]) canLink(n Node) bool {
+func canLink[T any](w *WriterData[T], n Node) bool {
 	return !w.IsInside(URL) && !w.IsInside(Email) && !n.Contains(InlineSpoiler)
 }
 
@@ -180,7 +194,7 @@ func htmlEmail[T any](w *WriterData[T], n Node) {
 		address = n.Content()
 	}
 	address = strings.TrimSpace(address)
-	if !isEmail(address) || !w.canLink(n) {
+	if !isEmail(address) || !canLink(w, n) {
 		w.Children(n)
 		return
 	}
@@ -206,8 +220,8 @@ func isOnlyAlnumOr(s, others string) bool {
 	return true
 }
 
-// style wraps n in a span. value must already have been validated.
-func (w *WriterData[T]) style(property, value string, n Node) {
+// writeStyled wraps n in a span. value must already have been validated.
+func writeStyled[T any](w *WriterData[T], property, value string, n Node) {
 	w.Raw(`<span style="`)
 	w.Raw(property)
 	w.Attr(value)
@@ -222,7 +236,7 @@ func htmlColor[T any](w *WriterData[T], n Node) {
 		w.Children(n)
 		return
 	}
-	w.style("color:", color, n)
+	writeStyled(w, "color:", color, n)
 }
 
 // isColor accepts names, #hex, rgb() and rgba().
@@ -261,7 +275,7 @@ func htmlFont[T any](w *WriterData[T], n Node) {
 		w.Children(n)
 		return
 	}
-	w.style("font-family:", font, n)
+	writeStyled(w, "font-family:", font, n)
 }
 
 var sizes = [...]string{"9px", "10px", "12px", "15px", "18px", "22px", "26px"}
@@ -270,12 +284,12 @@ var sizes = [...]string{"9px", "10px", "12px", "15px", "18px", "22px", "26px"}
 func htmlSize[T any](w *WriterData[T], n Node) {
 	size, _ := n.Option()
 	if len(size) == 1 && '1' <= size[0] && size[0] <= '7' {
-		w.style("font-size:", sizes[size[0]-'1'], n)
+		writeStyled(w, "font-size:", sizes[size[0]-'1'], n)
 		return
 	}
 	if px, ok := strings.CutSuffix(size, "px"); ok && len(px) <= 2 && isOnlyAlnumOr(px, "") {
 		if v, err := strconv.ParseUint(px, 10, 8); err == nil && 8 <= v && v <= 36 {
-			w.style("font-size:", size, n)
+			writeStyled(w, "font-size:", size, n)
 			return
 		}
 	}
@@ -302,7 +316,7 @@ func htmlList[T any](w *WriterData[T], n Node) {
 		opener = `<ol type="I">`
 		closer = "</ol>"
 	}
-	w.block(opener, n, closer)
+	w.Block(opener, n, closer)
 }
 
 func htmlQuote[T any](w *WriterData[T], n Node) {
@@ -314,7 +328,7 @@ func htmlQuote[T any](w *WriterData[T], n Node) {
 		w.Text(" said:")
 		w.Raw("</cite>")
 	}
-	w.block("<div>", n, "</div>")
+	w.Block("<div>", n, "</div>")
 	w.Raw("</blockquote>")
 	w.Edge()
 }
@@ -328,7 +342,7 @@ func htmlSpoiler[T any](w *WriterData[T], n Node) {
 		w.Text(title)
 	}
 	w.Raw("</summary>")
-	w.block("<div>", n, "</div>")
+	w.Block("<div>", n, "</div>")
 	w.Raw("</details>")
 	w.Edge()
 }
@@ -347,7 +361,7 @@ func htmlInlineSpoiler[T any](w *WriterData[T], n Node) {
 func htmlCode[T any](w *WriterData[T], n Node) {
 	language, _ := n.Option()
 	if strings.EqualFold(language, "rich") {
-		w.block("<pre><code>", n, "</code></pre>")
+		w.Block("<pre><code>", n, "</code></pre>")
 		return
 	}
 	w.Edge()
@@ -377,7 +391,7 @@ func htmlIndent[T any](w *WriterData[T], n Node) {
 			`<div style="margin-left:80px">`, `<div style="margin-left:100px">`,
 		}[level[0]-'2']
 	}
-	w.block(open, n, "</div>")
+	w.Block(open, n, "</div>")
 }
 
 // Browsers move anything misplaced in a table out of it, and could even end a table that the page itself uses for
@@ -385,7 +399,7 @@ func htmlIndent[T any](w *WriterData[T], n Node) {
 // a table just show their contents.
 
 func htmlTable[T any](w *WriterData[T], n Node) {
-	w.only(n, "<table>", "</table>", TableRow, TableRow)
+	writeOnly(w, n, "<table>", "</table>", TableRow, TableRow)
 }
 
 func htmlTableRow[T any](w *WriterData[T], n Node) {
@@ -393,7 +407,7 @@ func htmlTableRow[T any](w *WriterData[T], n Node) {
 		w.Children(n)
 		return
 	}
-	w.only(n, "<tr>", "</tr>", TableHeader, TableCell)
+	writeOnly(w, n, "<tr>", "</tr>", TableHeader, TableCell)
 }
 
 func htmlTableCell[T any](open, close string) HandlerData[T] {
@@ -402,12 +416,12 @@ func htmlTableCell[T any](open, close string) HandlerData[T] {
 			w.Children(n)
 			return
 		}
-		w.block(open, n, close)
+		w.Block(open, n, close)
 	}
 }
 
-// only renders n as a block with just those children that have tag a or b.
-func (w *WriterData[T]) only(n Node, open, close, a, b string) {
+// writeOnly renders n as a block with just those children that have tag a or b.
+func writeOnly[T any](w *WriterData[T], n Node, open, close, a, b string) {
 	w.Edge()
 	w.Raw(open)
 	w.Edge()
@@ -432,11 +446,11 @@ func htmlHeading[T any](w *WriterData[T], n Node) {
 	}
 	switch level, _ := n.Option(); level {
 	case "1":
-		w.block("<h2>", n, "</h2>")
+		w.Block("<h2>", n, "</h2>")
 	case "2":
-		w.block("<h3>", n, "</h3>")
+		w.Block("<h3>", n, "</h3>")
 	case "3":
-		w.block("<h4>", n, "</h4>")
+		w.Block("<h4>", n, "</h4>")
 	default:
 		w.Children(n)
 	}

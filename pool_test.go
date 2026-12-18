@@ -62,7 +62,9 @@ func TestReleaseUnpooled(t *testing.T) {
 
 func TestReleaseAfterPanic(t *testing.T) {
 	renderers := NewRendererPoolData(ConfigData[pageData]{
-		Handlers: postHTML.With("i", func(*WriterData[pageData], Node) { panic("oops") }),
+		Handlers: postHTML.With("i", func(*WriterData[pageData], Node) {
+			panic("oops")
+		}),
 	})
 	p := NewParser()
 	r := renderers.Lease()

@@ -4,6 +4,9 @@
 
 .bbcode img {
     max-width: 100%;
+    object-fit: contain;
+}
+.bbcode img:not([height]) {
     height: auto;
 }
 

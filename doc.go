@@ -4,6 +4,7 @@ package bbcode
 import (
 	"iter"
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -167,7 +168,9 @@ func (n Node) IsInside(tag string) bool {
 }
 
 // Option returns the value in [tag=value], and whether there was one.
-func (n Node) Option() (value string, ok bool) { return n.Attr("") }
+func (n Node) Option() (value string, ok bool) {
+	return n.Attr("")
+}
 
 // Attr returns the value of the first attribute with the given name, ignoring case, and whether there was one.
 func (n Node) Attr(name string) (value string, ok bool) {
@@ -178,4 +181,18 @@ func (n Node) Attr(name string) (value string, ok bool) {
 		}
 	}
 	return "", false
+}
+
+// IntAttr returns the value of the first attribute with the given name as a decimal integer, and whether there was one
+// that is valid. As with [Node.Attr], an empty name gets the option. The value can be any int, so check its range.
+func (n Node) IntAttr(name string) (value int, ok bool) {
+	s, ok := n.Attr(name)
+	if !ok {
+		return 0, false
+	}
+	value, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, false
+	}
+	return value, true
 }

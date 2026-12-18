@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -258,7 +259,9 @@ type WriterData[T any] struct {
 }
 
 // Children renders the contents of n.
-func (w *WriterData[T]) Children(n Node) { w.nodes(n.index+1, n.data().next) }
+func (w *WriterData[T]) Children(n Node) {
+	w.nodes(n.index+1, n.data().next)
+}
 
 func (w *WriterData[T]) nodes(first, end uint32) {
 	for i := first; i < end && !w.truncated; i = w.doc.nodes[i].next {
@@ -345,7 +348,14 @@ func (w *WriterData[T]) Raw(markup string) {
 // and MaxLen in [ConfigData] doesn't apply.
 //
 // Escaping does not make a URL safe to link to. Use [ParseURL] for that.
-func (w *WriterData[T]) Attr(value string) { w.escape(value) }
+func (w *WriterData[T]) Attr(value string) {
+	w.escape(value)
+}
+
+// IntAttr is like [WriterData.Attr], for integers, such as those from [Node.IntAttr].
+func (w *WriterData[T]) IntAttr(value int) {
+	w.buf = strconv.AppendInt(w.buf, int64(value), 10)
+}
 
 // Text writes text, escaping it if the output is HTML, and replacing line breaks as configured.
 func (w *WriterData[T]) Text(s string) {
@@ -467,6 +477,20 @@ func (w *WriterData[T]) Edge() {
 	}
 	w.edge = true
 	w.skipBreak = true
+}
+
+// Block writes n's contents with markup around them, for markup that starts a new line. It calls [WriterData.Edge]
+// wherever it is needed. To make a handler that does only this, use [WrapBlock].
+//
+// Like with [WriterData.Raw], open and close must never contain untrusted text.
+func (w *WriterData[T]) Block(open string, n Node, close string) {
+	w.Edge()
+	w.Raw(open)
+	w.Edge()
+	w.Children(n)
+	w.Edge()
+	w.Raw(close)
+	w.Edge()
 }
 
 func (w *WriterData[T]) lineBreakSeen() {

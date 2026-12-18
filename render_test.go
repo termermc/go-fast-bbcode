@@ -49,7 +49,11 @@ func TestHTML(t *testing.T) {
 	const rel = ` rel="nofollow ugc"`
 	const hide = `<label class="bbcode-spoiler"><input type="radio" aria-label="Show spoiler"><span><span>`
 	const unhide = `</span></span></label>`
-	for _, tt := range []struct{ name, src, want string }{
+	for _, tt := range []struct {
+		name string
+		src  string
+		want string
+	}{
 		{"empty", "", ""},
 		{"escaping", `<a href="x">&'`, `&lt;a href=&#34;x&#34;&gt;&amp;&#39;`},
 		{"inline", "[b]a[i]b[/i][/b][u]c[/u][s]d[/s]", "<strong>a<em>b</em></strong><u>c</u><s>d</s>"},
@@ -92,6 +96,31 @@ func TestHTML(t *testing.T) {
 		{"user", "[user=42]bob[/user][user=7]<gone>[/user]", `<a href="/users/42">@al&lt;ice&gt;</a>&lt;gone&gt;`},
 		{"mailto image", "[img]mailto:a@b.c[/img]", "mailto:a@b.c"},
 		{"foreign image", "[img]https://evil.com/a.png[/img]", "https://evil.com/a.png"},
+		{"foreign image with size", "[img width=10]https://evil.com/a.png[/img]", "https://evil.com/a.png"},
+		{"image size", `[img width=10 height=20]https://cdn.example.com/a[/img]`,
+			`<img src="https://cdn.example.com/a" alt="" width="10" height="20" loading="lazy">`},
+		{"image size order and case", `[img HEIGHT="20" Width='9999']https://cdn.example.com/a[/img]`,
+			`<img src="https://cdn.example.com/a" alt="" width="9999" height="20" loading="lazy">`},
+		{"image width only", `[img width=10]https://cdn.example.com/a[/img]`,
+			`<img src="https://cdn.example.com/a" alt="" width="10" loading="lazy">`},
+		{"image height only", `[img height=20]https://cdn.example.com/a[/img]`,
+			`<img src="https://cdn.example.com/a" alt="" height="20" loading="lazy">`},
+		{"image with one bad size", `[img width=10px height=20]https://cdn.example.com/a[/img]`,
+			`<img src="https://cdn.example.com/a" alt="" height="20" loading="lazy">`},
+		{"image size zero", `[img width=0 height=0]https://cdn.example.com/a[/img]`,
+			`<img src="https://cdn.example.com/a" alt="" loading="lazy">`},
+		{"image size normalized", `[img width=010 height=+20]https://cdn.example.com/a[/img]`,
+			`<img src="https://cdn.example.com/a" alt="" width="10" height="20" loading="lazy">`},
+		{"image size negative", `[img width=-1 height=-1]https://cdn.example.com/a[/img]`,
+			`<img src="https://cdn.example.com/a" alt="" loading="lazy">`},
+		{"image size percent", `[img width=50% height=50%]https://cdn.example.com/a[/img]`,
+			`<img src="https://cdn.example.com/a" alt="" loading="lazy">`},
+		{"image size too large", `[img width=10000 height=10000]https://cdn.example.com/a[/img]`,
+			`<img src="https://cdn.example.com/a" alt="" loading="lazy">`},
+		{"image size empty", `[img width="" height=""]https://cdn.example.com/a[/img]`,
+			`<img src="https://cdn.example.com/a" alt="" loading="lazy">`},
+		{"image size markup", `[img width='1"onload=x' height='1"onload=x']https://cdn.example.com/a[/img]`,
+			`<img src="https://cdn.example.com/a" alt="" loading="lazy">`},
 
 		{"list", "[list]\n[*]a\n[*]b\n[/list]\n[list=1][*]c[/list][list=a][/list]",
 			`<ul><li>a</li><li>b</li></ul><ol><li>c</li></ol><ol type="a"></ol>`},
@@ -138,7 +167,12 @@ func TestImageProxy(t *testing.T) {
 
 func TestPlainText(t *testing.T) {
 	plain := PlainTextHandlersData[pageData]()
-	for _, tt := range []struct{ name, src, multi, single string }{
+	for _, tt := range []struct {
+		name   string
+		src    string
+		multi  string
+		single string
+	}{
 		{"formatting", "a [b]b[/b] [color=red]c[/color]", "a b c", "a b c"},
 		{"not escaped", "<a> & 'b'", "<a> & 'b'", "<a> & 'b'"},
 		{"line breaks", "\na\n\nb  c\r\nd\t\n", "a\n\nb  c\nd\t", "a b c d"},
@@ -224,8 +258,14 @@ func TestHandlers(t *testing.T) {
 }
 
 func TestAsWritten(t *testing.T) {
-	h := func(w *WriterData[pageData], n Node) { w.AsWritten(n) }
-	for _, tt := range []struct{ src, html, plain string }{
+	h := func(w *WriterData[pageData], n Node) {
+		w.AsWritten(n)
+	}
+	for _, tt := range []struct {
+		src   string
+		html  string
+		plain string
+	}{
 		{`[url="<x>"]a[b]b[/b][/URL]c`, `[url=&#34;&lt;x&gt;&#34;]a<strong>b</strong>[/URL]c`, `[url="<x>"]ab[/URL]c`},
 		{"[url=x]a", "[url=x]a", "[url=x]a"},
 		{"[url]a[b]b[/b][/url]", "[url]a[b]b[/b][/url]", "[url]a[b]b[/b][/url]"},
