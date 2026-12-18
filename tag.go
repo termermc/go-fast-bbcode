@@ -174,7 +174,7 @@ var builtins = []Tag{
 	{Name: Gallery},
 }
 
-// AllTagNames returns the names of every built-in tag, for use with [MustTagSet]. The slice is a new copy that the
+// AllTagNames returns the names of every built-in tag, for use with [NewTagSet]. The slice is a new copy that the
 // caller may modify, such as to leave some tags out.
 //
 // Since this function allocates a new slice, it is recommended to call this once for your program if you need it,
@@ -243,53 +243,51 @@ type packedEntry struct {
 
 const textSlot = 0
 
-// MustTagSet returns a set of built-in tags. It panics if a name is repeated or is not a built-in tag. Use
-// [TagSet.MustWith] or [TagSet.With] to add custom tags.
-func MustTagSet(names ...string) *TagSet {
+// NewTagSet returns a set of built-in tags. It returns an error if a name is repeated or is not a built-in tag, or if
+// an item's container is missing, such as [ListItem] without [List]. Use [TagSet.With] to add custom tags.
+func NewTagSet(names ...string) (*TagSet, error) {
 	tags := make([]Tag, len(names))
 	for i, name := range names {
 		b := slices.IndexFunc(builtins, func(t Tag) bool {
 			return t.Name == strings.ToLower(name)
 		})
 		if b < 0 {
-			panic(fmt.Sprintf("bbcode: %q is not a built-in tag", name))
+			return nil, fmt.Errorf("bbcode: %q is not a built-in tag", name)
 		}
 		tags[i] = builtins[b]
 	}
-	set, err := newTagSet(tags)
-	if err != nil {
-		panic(err)
-	}
-	return set
+	return buildTagSet(tags)
+}
+
+// MustTagSet is like [NewTagSet], but panics if there is an error. It is meant for sets that are fixed at compile time,
+// such as those in package-level variables.
+func MustTagSet(names ...string) *TagSet {
+	return mustSet(NewTagSet(names...))
 }
 
 // With returns a new set containing the tags in s plus the given custom tags.
 // s is not modified. A custom tag may use a built-in tag's name if s does not already include that tag.
 func (s *TagSet) With(custom ...Tag) (*TagSet, error) {
-	return newTagSet(slices.Concat(s.tags[1:], custom))
+	return buildTagSet(slices.Concat(s.tags[1:], custom))
 }
 
 // MustWith is like [TagSet.With], but panics if there is an error. It is meant for sets that are fixed at compile time,
 // such as those in package-level variables.
 func (s *TagSet) MustWith(custom ...Tag) *TagSet {
-	set, err := s.With(custom...)
-	if err != nil {
-		panic(err)
-	}
-	return set
+	return mustSet(s.With(custom...))
 }
 
 // Without returns a new set containing the tags in s except the given ones. It also leaves out any items of those tags,
-// such as [ListItem] if [List] is removed. It panics if a tag is not in s.
+// such as [ListItem] if [List] is removed. It returns an error if a tag is not in s. s is not modified.
 //
 // The tags used in tables are not items, so to disallow tables, remove [Table], [TableRow], [TableHeader] and
 // [TableCell].
-func (s *TagSet) Without(names ...string) *TagSet {
+func (s *TagSet) Without(names ...string) (*TagSet, error) {
 	removed := make(map[string]bool, len(names))
 	for _, name := range names {
 		slot, ok := s.lookup(name)
 		if !ok {
-			panic(fmt.Sprintf("bbcode: tag %q is not in the set", name))
+			return nil, fmt.Errorf("bbcode: tag %q is not in the set", name)
 		}
 		removed[s.tags[slot].Name] = true
 	}
@@ -306,14 +304,23 @@ func (s *TagSet) Without(names ...string) *TagSet {
 		})
 	}
 
-	set, err := newTagSet(tags)
+	return buildTagSet(tags)
+}
+
+// MustWithout is like [TagSet.Without], but panics if there is an error. It is meant for sets that are fixed at compile
+// time, such as those in package-level variables.
+func (s *TagSet) MustWithout(names ...string) *TagSet {
+	return mustSet(s.Without(names...))
+}
+
+func mustSet(set *TagSet, err error) *TagSet {
 	if err != nil {
 		panic(err)
 	}
 	return set
 }
 
-func newTagSet(tags []Tag) (*TagSet, error) {
+func buildTagSet(tags []Tag) (*TagSet, error) {
 	if len(tags) > math.MaxUint16 {
 		return nil, fmt.Errorf("bbcode: too many tags (%d)", len(tags))
 	}

@@ -28,11 +28,11 @@ func renderMention(w *bbcode.Writer[PageData], n bbcode.Node) {
 
 var (
 	postTags = bbcode.MustTagSet(bbcode.AllTagNames()...).
-			Without(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery).
+			MustWithout(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery).
 			MustWith(bbcode.Tag{Name: "mention"})
 
 	// Comments have fewer features than posts.
-	commentTags = postTags.Without(bbcode.Image, bbcode.Heading)
+	commentTags = postTags.MustWithout(bbcode.Image, bbcode.Heading)
 
 	handlers = bbcode.HTMLHandlers[PageData]().With("mention", renderMention)
 

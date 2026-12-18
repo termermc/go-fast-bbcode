@@ -451,22 +451,6 @@ func TestCustomTags(t *testing.T) {
 	}
 }
 
-func TestMustTagSetPanics(t *testing.T) {
-	for name, names := range map[string][]string{
-		"text": {Text}, "unknown": {"dice"},
-		"repeated": {Bold, Bold}, "item without list": {ListItem},
-	} {
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("%s: no panic", name)
-				}
-			}()
-			MustTagSet(names...)
-		}()
-	}
-}
-
 func TestWithout(t *testing.T) {
 	names := func(s *TagSet) []string {
 		var names []string
@@ -493,8 +477,8 @@ func TestWithout(t *testing.T) {
 		{[]string{"menu", Bold}, []string{List, ListItem, Italic}},
 		{all, nil},
 	} {
-		if got := names(base.Without(tt.remove...)); !slices.Equal(got, tt.want) {
-			t.Errorf("Without(%q) = %q, want %q", tt.remove, got, tt.want)
+		if got := names(base.MustWithout(tt.remove...)); !slices.Equal(got, tt.want) {
+			t.Errorf("MustWithout(%q) = %q, want %q", tt.remove, got, tt.want)
 		}
 	}
 	if got := names(base); !slices.Equal(got, all) {
@@ -504,20 +488,42 @@ func TestWithout(t *testing.T) {
 	// A removed tag is literal text, and its name can be reused.
 	p := NewParser()
 	const src = "[b]x[/b][i]y[/i]"
-	if got, want := dump(p.Parse(src, base.Without(Bold)).Children()), `"[b]x[/b]" i("y")`; got != want {
+	if got, want := dump(p.Parse(src, base.MustWithout(Bold)).Children()), `"[b]x[/b]" i("y")`; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
-	raw := base.Without(Italic).MustWith(Tag{Name: Italic, Content: ContentRaw})
+	raw := base.MustWithout(Italic).MustWith(Tag{Name: Italic, Content: ContentRaw})
 	if got, want := dump(p.Parse("[i][b]x[/b][/i]", raw).Children()), `i("[b]x[/b]")`; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
 }
 
+func TestTagSetErrors(t *testing.T) {
+	bold := MustTagSet(Bold)
+	newSet := func(names ...string) func() (*TagSet, error) {
+		return func() (*TagSet, error) { return NewTagSet(names...) }
+	}
+	without := func(names ...string) func() (*TagSet, error) {
+		return func() (*TagSet, error) { return bold.Without(names...) }
+	}
+	for name, f := range map[string]func() (*TagSet, error){
+		"NewTagSet with text":                newSet(Text),
+		"NewTagSet with an unknown tag":      newSet("dice"),
+		"NewTagSet with a repeated tag":      newSet(Bold, Bold),
+		"NewTagSet with an item but no list": newSet(ListItem),
+		"Without a tag not in the set":       without(Italic),
+		"Without an invalid name":            without(""),
+	} {
+		if set, err := f(); err == nil || set != nil {
+			t.Errorf("%s: got %v, %v, want an error", name, set, err)
+		}
+	}
+}
+
 func TestTagSetPanics(t *testing.T) {
 	for name, f := range map[string]func(){
-		"Without a tag not in the set": func() { MustTagSet(Bold).Without(Italic) },
-		"Without an invalid name":      func() { MustTagSet(Bold).Without("") },
-		"MustWith a duplicate":         func() { MustTagSet(Bold).MustWith(Tag{Name: Bold}) },
+		"MustTagSet":  func() { MustTagSet("dice") },
+		"MustWith":    func() { MustTagSet(Bold).MustWith(Tag{Name: Bold}) },
+		"MustWithout": func() { MustTagSet(Bold).MustWithout(Italic) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {

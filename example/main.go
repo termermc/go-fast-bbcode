@@ -19,7 +19,7 @@ const maxSource = 64 << 10
 var (
 	tags = bbcode.MustTagSet(bbcode.AllTagNames()...).
 		// These need handlers that know about the site's users and media.
-		Without(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery)
+		MustWithout(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery)
 	parsers bbcode.ParserPool
 	html    = bbcode.NewRendererPool(bbcode.Config[struct{}]{Handlers: bbcode.HTMLHandlers[struct{}]()})
 	preview = bbcode.NewRendererPool(bbcode.Config[struct{}]{
