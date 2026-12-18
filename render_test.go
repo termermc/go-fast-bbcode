@@ -27,7 +27,7 @@ func renderUser(w *Writer[pageData], n Node) {
 }
 
 // rewriteImage allows our own images, and proxies others or turns them down.
-func rewriteImage(w *Writer[pageData], u ParsedUrl) (string, bool) {
+func rewriteImage(w *Writer[pageData], u ParsedURL) (string, bool) {
 	if u.Host == "cdn.example.com" {
 		return u.String(), true
 	}
@@ -280,7 +280,7 @@ func TestParseURL(t *testing.T) {
 		"mailto:a@b.c":                    "",
 		"https://example.com/javascript:": "example.com",
 	} {
-		u, ok := ParseUrl(src)
+		u, ok := ParseURL(src)
 		if !ok || u.Host != host || u.String() != strings.TrimSpace(src) {
 			t.Errorf("ParseURL(%q) = %+v, %v", src, u, ok)
 		}
@@ -293,7 +293,7 @@ func TestParseURL(t *testing.T) {
 		"\x01javascript:x",
 		" javascript:x", "ht\ttps://a.b", "https://a.b/\x00", "mailto:",
 	} {
-		if u, ok := ParseUrl(src); ok {
+		if u, ok := ParseURL(src); ok {
 			t.Errorf("ParseURL(%q) accepted with host %q", src, u.Host)
 		}
 	}

@@ -71,11 +71,11 @@ func (w *Writer[T]) block(open string, n Node, close string) {
 }
 
 // Rewriter decides what to do with a URL. It returns the URL to use, or false to not use one at all. To keep the
-// URL as it is, return the result of [ParsedUrl.String]. The returned URL is escaped, but otherwise trusted.
-type Rewriter[T any] func(w *Writer[T], u ParsedUrl) (url string, ok bool)
+// URL as it is, return the result of [ParsedURL.String]. The returned URL is escaped, but otherwise trusted.
+type Rewriter[T any] func(w *Writer[T], u ParsedURL) (url string, ok bool)
 
 // apply rewrites the result of parsing a URL.
-func (f Rewriter[T]) apply(w *Writer[T], u ParsedUrl, ok bool) (url string, use bool) {
+func (f Rewriter[T]) apply(w *Writer[T], u ParsedURL, ok bool) (url string, use bool) {
 	if !ok || f == nil {
 		return u.raw, ok
 	}
@@ -114,7 +114,7 @@ func LinkHandler[T any](rewrite Rewriter[T]) Handler[T] {
 // rewrite turns it down, it is shown as text. rewrite may be nil.
 func ImageHandler[T any](rewrite Rewriter[T]) Handler[T] {
 	return func(w *Writer[T], n Node) {
-		u, ok := ParseUrl(n.Content())
+		u, ok := ParseURL(n.Content())
 		url, ok := rewrite.apply(w, u, ok)
 		if !ok {
 			w.Text(n.Content())

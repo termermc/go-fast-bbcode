@@ -2,8 +2,8 @@ package bbcode
 
 import "strings"
 
-// ParsedUrl is an absolute URL that is safe to link to.
-type ParsedUrl struct {
+// ParsedURL is an absolute URL that is safe to link to.
+type ParsedURL struct {
 	// Scheme is "http", "https" or "mailto".
 	Scheme string
 
@@ -14,24 +14,24 @@ type ParsedUrl struct {
 }
 
 // String returns the whole URL, without surrounding whitespace.
-func (u ParsedUrl) String() string {
+func (u ParsedURL) String() string {
 	return u.raw
 }
 
-// ParseUrl checks that s is an absolute http, https or mailto URL, and finds its host in the same way a browser would.
+// ParseURL checks that s is an absolute http, https or mailto URL, and finds its host in the same way a browser would.
 //
 // It is deliberately strict. It rejects anything that browsers and servers might read differently, such as user names
 // ("https://good.com@evil.com"), backslashes, control characters and escapes in the host.
-func ParseUrl(s string) (u ParsedUrl, ok bool) {
+func ParseURL(s string) (u ParsedURL, ok bool) {
 	s = strings.TrimSpace(s)
 	for i := range len(s) {
 		if c := s[i]; c < ' ' || c == 0x7f || c == '\\' {
-			return ParsedUrl{}, false
+			return ParsedURL{}, false
 		}
 	}
 	scheme, rest, ok := strings.Cut(s, ":")
 	if !ok {
-		return ParsedUrl{}, false
+		return ParsedURL{}, false
 	}
 	switch {
 	case strings.EqualFold(scheme, "https"):
@@ -39,31 +39,31 @@ func ParseUrl(s string) (u ParsedUrl, ok bool) {
 	case strings.EqualFold(scheme, "http"):
 		u.Scheme = "http"
 	case strings.EqualFold(scheme, "mailto"):
-		return ParsedUrl{Scheme: "mailto", raw: s}, rest != ""
+		return ParsedURL{Scheme: "mailto", raw: s}, rest != ""
 	default:
-		return ParsedUrl{}, false
+		return ParsedURL{}, false
 	}
 	rest, ok = strings.CutPrefix(rest, "//")
 	if !ok {
-		return ParsedUrl{}, false
+		return ParsedURL{}, false
 	}
 	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
 		rest = rest[:i]
 	}
 	host, port, _ := strings.Cut(rest, ":")
 	if host == "" {
-		return ParsedUrl{}, false
+		return ParsedURL{}, false
 	}
 	for i := range len(host) {
 		c := host[i]
 		// Non-ASCII bytes are allowed for internationalized names.
 		if !isAlnum(c) && c != '.' && c != '-' && c != '_' && c < 0x80 {
-			return ParsedUrl{}, false
+			return ParsedURL{}, false
 		}
 	}
 	for i := range len(port) {
 		if port[i] < '0' || port[i] > '9' {
-			return ParsedUrl{}, false
+			return ParsedURL{}, false
 		}
 	}
 	u.Host = strings.ToLower(host)
@@ -71,15 +71,15 @@ func ParseUrl(s string) (u ParsedUrl, ok bool) {
 	return u, true
 }
 
-// ParseLink is like [ParseUrl], but if s has no scheme and starts with a domain name, such as "www.example.com/page",
+// ParseLink is like [ParseURL], but if s has no scheme and starts with a domain name, such as "www.example.com/page",
 // it is taken to be an https URL.
-func ParseLink(s string) (u ParsedUrl, ok bool) {
+func ParseLink(s string) (u ParsedURL, ok bool) {
 	s = strings.TrimSpace(s)
 	if startsWithDomain(s) {
 		// Whatever s is, with this in front it can only be an https URL.
 		s = "https://" + s
 	}
-	return ParseUrl(s)
+	return ParseURL(s)
 }
 
 // startsWithDomain reports whether s starts with a plausible domain name, followed by nothing, a port, a path, a query

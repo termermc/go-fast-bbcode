@@ -279,7 +279,7 @@ func (w *Writer[T]) Raw(markup string) {
 // Attr writes the value of a quoted attribute, escaping it. Unlike with [Writer.Text], line breaks are unchanged and
 // [Config.MaxLen] doesn't apply.
 //
-// Escaping does not make a URL safe to link to. Use [ParseUrl] for that.
+// Escaping does not make a URL safe to link to. Use [ParseURL] for that.
 func (w *Writer[T]) Attr(value string) { w.escape(value) }
 
 // Text writes text, escaping it if the output is HTML, and replacing line breaks as configured.
