@@ -8,7 +8,7 @@ import (
 
 func TestPools(t *testing.T) {
 	var parsers ParserPool
-	renderers := NewRendererPool(Config[pageData]{Handlers: postHTML})
+	renderers := NewRendererPoolData(ConfigData[pageData]{Handlers: postHTML})
 
 	var wg sync.WaitGroup
 	for i := range 8 {
@@ -41,7 +41,7 @@ func TestReleaseTwice(t *testing.T) {
 		t.Error("parser leased twice")
 	}
 
-	renderers := NewRendererPool(Config[pageData]{Handlers: postHTML})
+	renderers := NewRendererPoolData(ConfigData[pageData]{Handlers: postHTML})
 	r := renderers.Lease()
 	r.Release()
 	r.Release()
@@ -57,12 +57,12 @@ func TestReleaseUnpooled(t *testing.T) {
 	if got, want := dump(d.Children()), `b("x")`; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
-	NewRenderer(Config[pageData]{Handlers: postHTML}).Release()
+	NewRendererData(ConfigData[pageData]{Handlers: postHTML}).Release()
 }
 
 func TestReleaseAfterPanic(t *testing.T) {
-	renderers := NewRendererPool(Config[pageData]{
-		Handlers: postHTML.With("i", func(*Writer[pageData], Node) { panic("oops") }),
+	renderers := NewRendererPoolData(ConfigData[pageData]{
+		Handlers: postHTML.With("i", func(*WriterData[pageData], Node) { panic("oops") }),
 	})
 	p := NewParser()
 	r := renderers.Lease()
@@ -86,7 +86,7 @@ func TestReleaseAfterPanic(t *testing.T) {
 // BenchmarkPagePooled is BenchmarkPage with a leased parser and renderer.
 func BenchmarkPagePooled(b *testing.B) {
 	var parsers ParserPool
-	renderers := NewRendererPool(Config[pageData]{Handlers: postHTML})
+	renderers := NewRendererPoolData(ConfigData[pageData]{Handlers: postHTML})
 	b.ReportAllocs()
 	for b.Loop() {
 		p := parsers.Lease()
@@ -105,7 +105,7 @@ func BenchmarkPagePooled(b *testing.B) {
 }
 
 func TestPoolRender(t *testing.T) {
-	renderers := NewRendererPool(Config[pageData]{Handlers: postHTML})
+	renderers := NewRendererPoolData(ConfigData[pageData]{Handlers: postHTML})
 	first := renderers.Render("[b]first[/b] [user=42]x[/user]", fullSet, testData)
 	second := renderers.Render("[i]second[/i]", fullSet, pageData{})
 	// The renderer's buffer is reused, which must not affect earlier output.

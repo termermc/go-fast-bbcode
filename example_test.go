@@ -12,7 +12,7 @@ type PageData struct {
 	Users map[string]string
 }
 
-func renderMention(w *bbcode.Writer[PageData], n bbcode.Node) {
+func renderMention(w *bbcode.WriterData[PageData], n bbcode.Node) {
 	id, _ := n.Option()
 	name, ok := w.Data.Users[id]
 	if !ok {
@@ -35,15 +35,25 @@ var (
 	commentTags = postTags.MustWithout(bbcode.Image, bbcode.Heading)
 
 	// MustHandle makes sure that no tag was forgotten.
-	handlers = bbcode.HTMLHandlers[PageData]().
+	handlers = bbcode.HTMLHandlersData[PageData]().
 			With("mention", renderMention).
 			MustHandle(postTags, commentTags)
 
-	html = bbcode.NewRendererPool(bbcode.Config[PageData]{Handlers: handlers})
+	html = bbcode.NewRendererPoolData(bbcode.ConfigData[PageData]{Handlers: handlers})
 )
 
-// Custom tags can be added to the built-in ones, and unwanted ones removed.
-func Example_customTags() {
+func Example() {
+	tags := bbcode.MustTagSet(bbcode.Bold, bbcode.URL)
+	html := bbcode.NewRendererPool(bbcode.Config{Handlers: bbcode.HTMLHandlers()})
+
+	fmt.Println(html.Render("[b]Hello[/b], [url=example.com]world[/url]!", tags))
+
+	// Output:
+	// <strong>Hello</strong>, <a href="https://example.com" rel="nofollow ugc">world</a>!
+}
+
+// Custom tags can be added to the built-in ones, and unwanted ones removed. Their handlers can use your own data.
+func Example_customData() {
 	data := PageData{Users: map[string]string{"42": "alice"}}
 	const src = "[heading=1]Hi[/heading][mention=42]x[/mention] and [mention=7]y[/mention]"
 
@@ -56,8 +66,8 @@ func Example_customTags() {
 }
 
 // Every tag should have a handler, even if it's nil.
-func ExampleHandlers_Unhandled() {
-	typo := bbcode.HTMLHandlers[PageData]().With("mentoin", renderMention)
+func ExampleHandlersData_Unhandled() {
+	typo := bbcode.HTMLHandlersData[PageData]().With("mentoin", renderMention)
 
 	fmt.Println(typo.Unhandled(postTags))
 	fmt.Println(handlers.Unhandled(postTags))

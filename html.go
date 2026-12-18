@@ -5,11 +5,17 @@ import (
 	"strings"
 )
 
-// EmptyHTMLHandlers returns HTML handlers without any tags, to add your own to using [Handlers.With]. Text is escaped.
+// EmptyHTMLHandlers returns HTML handlers without any tags, to add your own to using [HandlersData.With]. Text is
+// escaped.
 //
 // It is meant for sites whose tags have little in common with the built-in ones. Otherwise, start from [HTMLHandlers].
-func EmptyHTMLHandlers[T any]() Handlers[T] {
-	return Handlers[T]{}
+func EmptyHTMLHandlers() Handlers {
+	return EmptyHTMLHandlersData[struct{}]()
+}
+
+// EmptyHTMLHandlersData is like [EmptyHTMLHandlers], for use with handlers that use the caller's own data.
+func EmptyHTMLHandlersData[T any]() HandlersData[T] {
+	return HandlersData[T]{}
 }
 
 // HTMLHandlers returns handlers that render the built-in tags as HTML.
@@ -19,28 +25,33 @@ func EmptyHTMLHandlers[T any]() Handlers[T] {
 //
 // The output is meant to be styled with [CSS]. In particular, [InlineSpoiler] relies on it to hide its contents until
 // they are clicked.
-func HTMLHandlers[T any]() Handlers[T] {
-	return Handlers[T]{byName: map[string]Handler[T]{
-		Bold:          Wrap[T]("<strong>", "</strong>"),
-		Italic:        Wrap[T]("<em>", "</em>"),
-		Underline:     Wrap[T]("<u>", "</u>"),
-		Strike:        Wrap[T]("<s>", "</s>"),
+func HTMLHandlers() Handlers {
+	return HTMLHandlersData[struct{}]()
+}
+
+// HTMLHandlersData is like [HTMLHandlers], for use with handlers that use the caller's own data.
+func HTMLHandlersData[T any]() HandlersData[T] {
+	return HandlersData[T]{byName: map[string]HandlerData[T]{
+		Bold:          WrapData[T]("<strong>", "</strong>"),
+		Italic:        WrapData[T]("<em>", "</em>"),
+		Underline:     WrapData[T]("<u>", "</u>"),
+		Strike:        WrapData[T]("<s>", "</s>"),
 		Color:         htmlColor[T],
 		Font:          htmlFont[T],
 		Size:          htmlSize[T],
-		URL:           LinkHandler[T](nil),
+		URL:           LinkHandlerData[T](nil),
 		Email:         htmlEmail[T],
-		Image:         ImageHandler[T](nil),
+		Image:         ImageHandlerData[T](nil),
 		List:          htmlList[T],
-		ListItem:      WrapBlock[T]("<li>", "</li>"),
-		Left:          WrapBlock[T](`<div style="text-align:left">`, "</div>"),
-		Center:        WrapBlock[T](`<div style="text-align:center">`, "</div>"),
-		Right:         WrapBlock[T](`<div style="text-align:right">`, "</div>"),
+		ListItem:      WrapBlockData[T]("<li>", "</li>"),
+		Left:          WrapBlockData[T](`<div style="text-align:left">`, "</div>"),
+		Center:        WrapBlockData[T](`<div style="text-align:center">`, "</div>"),
+		Right:         WrapBlockData[T](`<div style="text-align:right">`, "</div>"),
 		Quote:         htmlQuote[T],
 		Spoiler:       htmlSpoiler[T],
 		InlineSpoiler: htmlInlineSpoiler[T],
 		Code:          htmlCode[T],
-		InlineCode:    Wrap[T]("<code>", "</code>"),
+		InlineCode:    WrapData[T]("<code>", "</code>"),
 		Indent:        htmlIndent[T],
 		Table:         htmlTable[T],
 		TableRow:      htmlTableRow[T],
@@ -54,8 +65,13 @@ func HTMLHandlers[T any]() Handlers[T] {
 }
 
 // Wrap returns a handler that puts markup around a tag's contents.
-func Wrap[T any](open, close string) Handler[T] {
-	return func(w *Writer[T], n Node) {
+func Wrap(open, close string) Handler {
+	return WrapData[struct{}](open, close)
+}
+
+// WrapData is like [Wrap], for use with handlers that use the caller's own data.
+func WrapData[T any](open, close string) HandlerData[T] {
+	return func(w *WriterData[T], n Node) {
 		w.Raw(open)
 		w.Children(n)
 		w.Raw(close)
@@ -63,11 +79,16 @@ func Wrap[T any](open, close string) Handler[T] {
 }
 
 // WrapBlock is like [Wrap], for markup that starts a new line.
-func WrapBlock[T any](open, close string) Handler[T] {
-	return func(w *Writer[T], n Node) { w.block(open, n, close) }
+func WrapBlock(open, close string) Handler {
+	return WrapBlockData[struct{}](open, close)
 }
 
-func (w *Writer[T]) block(open string, n Node, close string) {
+// WrapBlockData is like [WrapBlock], for use with handlers that use the caller's own data.
+func WrapBlockData[T any](open, close string) HandlerData[T] {
+	return func(w *WriterData[T], n Node) { w.block(open, n, close) }
+}
+
+func (w *WriterData[T]) block(open string, n Node, close string) {
 	w.Edge()
 	w.Raw(open)
 	w.Edge()
@@ -79,10 +100,13 @@ func (w *Writer[T]) block(open string, n Node, close string) {
 
 // Rewriter decides what to do with a URL. It returns the URL to use, or false to not use one at all. To keep the
 // URL as it is, return the result of [ParsedURL.String]. The returned URL is escaped, but otherwise trusted.
-type Rewriter[T any] func(w *Writer[T], u ParsedURL) (url string, ok bool)
+type Rewriter = RewriterData[struct{}]
+
+// RewriterData is a [Rewriter] that uses the caller's own data.
+type RewriterData[T any] func(w *WriterData[T], u ParsedURL) (url string, ok bool)
 
 // apply rewrites the result of parsing a URL.
-func (f Rewriter[T]) apply(w *Writer[T], u ParsedURL, ok bool) (url string, use bool) {
+func (f RewriterData[T]) apply(w *WriterData[T], u ParsedURL, ok bool) (url string, use bool) {
 	if !ok || f == nil {
 		return u.raw, ok
 	}
@@ -93,8 +117,13 @@ func (f Rewriter[T]) apply(w *Writer[T], u ParsedURL, ok bool) (url string, use 
 // A target without a scheme is taken to be https, as [ParseLink] describes. If the URL is unsafe or rewrite turns it
 // down, only the contents are shown. The same goes for a link around an [InlineSpoiler], as clicking it must reveal the
 // spoiler. rewrite may be nil.
-func LinkHandler[T any](rewrite Rewriter[T]) Handler[T] {
-	return func(w *Writer[T], n Node) {
+func LinkHandler(rewrite Rewriter) Handler {
+	return LinkHandlerData[struct{}](rewrite)
+}
+
+// LinkHandlerData is like [LinkHandler], for use with handlers that use the caller's own data.
+func LinkHandlerData[T any](rewrite RewriterData[T]) HandlerData[T] {
+	return func(w *WriterData[T], n Node) {
 		target, ok := n.Option()
 		if !ok {
 			target = n.Content()
@@ -117,12 +146,18 @@ func LinkHandler[T any](rewrite Rewriter[T]) Handler[T] {
 	}
 }
 
-// ImageHandler returns a handler for tags like [Image], which have a URL as their contents. If the URL is unsafe or
-// rewrite turns it down, it is shown as text. rewrite may be nil.
-func ImageHandler[T any](rewrite Rewriter[T]) Handler[T] {
-	return func(w *Writer[T], n Node) {
+// ImageHandler returns a handler for tags like [Image], which have an http or https URL as their contents. If the
+// URL is anything else or rewrite turns it down, it is shown as text. rewrite may be nil.
+func ImageHandler(rewrite Rewriter) Handler {
+	return ImageHandlerData[struct{}](rewrite)
+}
+
+// ImageHandlerData is like [ImageHandler], for use with handlers that use the caller's own data.
+func ImageHandlerData[T any](rewrite RewriterData[T]) HandlerData[T] {
+	return func(w *WriterData[T], n Node) {
 		u, ok := ParseURL(n.Content())
-		url, ok := rewrite.apply(w, u, ok)
+		// Images can't have a mailto URL.
+		url, ok := rewrite.apply(w, u, ok && u.Scheme != "mailto")
 		if !ok {
 			w.Text(n.Content())
 			return
@@ -135,11 +170,11 @@ func ImageHandler[T any](rewrite Rewriter[T]) Handler[T] {
 
 // canLink reports whether n may be a link. Browsers don't allow links inside links, and clicking an inline spoiler must
 // reveal it, not follow a link.
-func (w *Writer[T]) canLink(n Node) bool {
+func (w *WriterData[T]) canLink(n Node) bool {
 	return !w.IsInside(URL) && !w.IsInside(Email) && !n.Contains(InlineSpoiler)
 }
 
-func htmlEmail[T any](w *Writer[T], n Node) {
+func htmlEmail[T any](w *WriterData[T], n Node) {
 	address, ok := n.Option()
 	if !ok {
 		address = n.Content()
@@ -172,7 +207,7 @@ func isOnlyAlnumOr(s, others string) bool {
 }
 
 // style wraps n in a span. value must already have been validated.
-func (w *Writer[T]) style(property, value string, n Node) {
+func (w *WriterData[T]) style(property, value string, n Node) {
 	w.Raw(`<span style="`)
 	w.Raw(property)
 	w.Attr(value)
@@ -181,7 +216,7 @@ func (w *Writer[T]) style(property, value string, n Node) {
 	w.Raw("</span>")
 }
 
-func htmlColor[T any](w *Writer[T], n Node) {
+func htmlColor[T any](w *WriterData[T], n Node) {
 	color, _ := n.Option()
 	if !isColor(color) {
 		w.Children(n)
@@ -220,7 +255,7 @@ func isColor(s string) bool {
 	return s != "" && len(s) <= 20
 }
 
-func htmlFont[T any](w *Writer[T], n Node) {
+func htmlFont[T any](w *WriterData[T], n Node) {
 	font, _ := n.Option()
 	if font == "" || len(font) > 100 || !isOnlyAlnumOr(font, " -,") {
 		w.Children(n)
@@ -232,7 +267,7 @@ func htmlFont[T any](w *Writer[T], n Node) {
 var sizes = [...]string{"9px", "10px", "12px", "15px", "18px", "22px", "26px"}
 
 // htmlSize accepts sizes from 1 to 7, or from 8px to 36px.
-func htmlSize[T any](w *Writer[T], n Node) {
+func htmlSize[T any](w *WriterData[T], n Node) {
 	size, _ := n.Option()
 	if len(size) == 1 && '1' <= size[0] && size[0] <= '7' {
 		w.style("font-size:", sizes[size[0]-'1'], n)
@@ -247,7 +282,7 @@ func htmlSize[T any](w *Writer[T], n Node) {
 	w.Children(n)
 }
 
-func htmlList[T any](w *Writer[T], n Node) {
+func htmlList[T any](w *WriterData[T], n Node) {
 	opener := "<ul>"
 	closer := "</ul>"
 	switch kind, _ := n.Option(); kind {
@@ -270,7 +305,7 @@ func htmlList[T any](w *Writer[T], n Node) {
 	w.block(opener, n, closer)
 }
 
-func htmlQuote[T any](w *Writer[T], n Node) {
+func htmlQuote[T any](w *WriterData[T], n Node) {
 	w.Edge()
 	w.Raw("<blockquote>")
 	if source, _ := n.Option(); source != "" {
@@ -284,7 +319,7 @@ func htmlQuote[T any](w *Writer[T], n Node) {
 	w.Edge()
 }
 
-func htmlSpoiler[T any](w *Writer[T], n Node) {
+func htmlSpoiler[T any](w *WriterData[T], n Node) {
 	w.Edge()
 	w.Raw("<details><summary>")
 	w.Text("Spoiler")
@@ -298,7 +333,7 @@ func htmlSpoiler[T any](w *Writer[T], n Node) {
 	w.Edge()
 }
 
-func htmlInlineSpoiler[T any](w *Writer[T], n Node) {
+func htmlInlineSpoiler[T any](w *WriterData[T], n Node) {
 	if w.IsInside(InlineSpoiler) {
 		// Already hidden by the outer one.
 		w.Children(n)
@@ -309,7 +344,7 @@ func htmlInlineSpoiler[T any](w *Writer[T], n Node) {
 	w.Raw("</span></span></label>")
 }
 
-func htmlCode[T any](w *Writer[T], n Node) {
+func htmlCode[T any](w *WriterData[T], n Node) {
 	language, _ := n.Option()
 	if strings.EqualFold(language, "rich") {
 		w.block("<pre><code>", n, "</code></pre>")
@@ -334,7 +369,7 @@ func trimLine(s string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r")
 }
 
-func htmlIndent[T any](w *Writer[T], n Node) {
+func htmlIndent[T any](w *WriterData[T], n Node) {
 	open := `<div style="margin-left:20px">`
 	if level, _ := n.Option(); len(level) == 1 && '2' <= level[0] && level[0] <= '5' {
 		open = [...]string{
@@ -349,11 +384,11 @@ func htmlIndent[T any](w *Writer[T], n Node) {
 // layout. So only valid structure is output: other contents of tables and rows are dropped, and rows and cells outside
 // a table just show their contents.
 
-func htmlTable[T any](w *Writer[T], n Node) {
+func htmlTable[T any](w *WriterData[T], n Node) {
 	w.only(n, "<table>", "</table>", TableRow, TableRow)
 }
 
-func htmlTableRow[T any](w *Writer[T], n Node) {
+func htmlTableRow[T any](w *WriterData[T], n Node) {
 	if w.Parent(0) != Table {
 		w.Children(n)
 		return
@@ -361,8 +396,8 @@ func htmlTableRow[T any](w *Writer[T], n Node) {
 	w.only(n, "<tr>", "</tr>", TableHeader, TableCell)
 }
 
-func htmlTableCell[T any](open, close string) Handler[T] {
-	return func(w *Writer[T], n Node) {
+func htmlTableCell[T any](open, close string) HandlerData[T] {
+	return func(w *WriterData[T], n Node) {
 		if w.Parent(0) != TableRow || w.Parent(1) != Table {
 			w.Children(n)
 			return
@@ -372,7 +407,7 @@ func htmlTableCell[T any](open, close string) Handler[T] {
 }
 
 // only renders n as a block with just those children that have tag a or b.
-func (w *Writer[T]) only(n Node, open, close, a, b string) {
+func (w *WriterData[T]) only(n Node, open, close, a, b string) {
 	w.Edge()
 	w.Raw(open)
 	w.Edge()
@@ -389,7 +424,7 @@ func (w *Writer[T]) only(n Node, open, close, a, b string) {
 	w.Edge()
 }
 
-func htmlHeading[T any](w *Writer[T], n Node) {
+func htmlHeading[T any](w *WriterData[T], n Node) {
 	if w.IsInside(Heading) {
 		// Not allowed by browsers.
 		w.Children(n)

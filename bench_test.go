@@ -67,11 +67,11 @@ func BenchmarkPosts(b *testing.B) {
 		})
 		b.Run(post.name+"/parse+html", func(b *testing.B) {
 			p := NewParser()
-			r := NewRenderer(Config[struct{}]{Handlers: HTMLHandlers[struct{}]()})
+			r := NewRenderer(Config{Handlers: HTMLHandlers()})
 			var buf []byte
 			benchPost(b, post.src, func() {
 				p.Reset()
-				buf = r.Append(buf[:0], p.Parse(post.src, fullSet), struct{}{})
+				buf = r.Append(buf[:0], p.Parse(post.src, fullSet))
 			})
 		})
 	}

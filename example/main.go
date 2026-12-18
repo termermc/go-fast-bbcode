@@ -21,11 +21,11 @@ var (
 		// These need handlers that know about the site's users and media.
 		MustWithout(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery)
 	parsers bbcode.ParserPool
-	html    = bbcode.NewRendererPool(bbcode.Config[struct{}]{
-		Handlers: bbcode.HTMLHandlers[struct{}]().MustHandle(tags),
+	html    = bbcode.NewRendererPool(bbcode.Config{
+		Handlers: bbcode.HTMLHandlers().MustHandle(tags),
 	})
-	preview = bbcode.NewRendererPool(bbcode.Config[struct{}]{
-		Handlers:  bbcode.PlainTextHandlers[struct{}]().MustHandle(tags),
+	preview = bbcode.NewRendererPool(bbcode.Config{
+		Handlers:  bbcode.PlainTextHandlers().MustHandle(tags),
 		LineBreak: " ",
 		MaxLen:    140,
 	})
@@ -97,8 +97,8 @@ func render(source string) pageData {
 	return pageData{
 		Source: source,
 		// The HTML handlers escape their input, so this can be trusted.
-		HTML:      template.HTML(toHTML.Append(nil, doc, struct{}{})),
-		Preview:   string(toPreview.Append(nil, doc, struct{}{})),
+		HTML:      template.HTML(toHTML.Append(nil, doc)),
+		Preview:   string(toPreview.Append(nil, doc)),
 		Truncated: toPreview.IsTruncated(),
 	}
 }

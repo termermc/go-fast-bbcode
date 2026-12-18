@@ -12,7 +12,7 @@ type pageData struct {
 	proxy bool
 }
 
-func renderUser(w *Writer[pageData], n Node) {
+func renderUser(w *WriterData[pageData], n Node) {
 	id, _ := n.Option()
 	name, ok := w.Data.users[id]
 	if !ok || w.IsInside(URL) {
@@ -27,7 +27,7 @@ func renderUser(w *Writer[pageData], n Node) {
 }
 
 // rewriteImage allows our own images, and proxies others or turns them down.
-func rewriteImage(w *Writer[pageData], u ParsedURL) (string, bool) {
+func rewriteImage(w *WriterData[pageData], u ParsedURL) (string, bool) {
 	if u.Host == "cdn.example.com" {
 		return u.String(), true
 	}
@@ -35,14 +35,14 @@ func rewriteImage(w *Writer[pageData], u ParsedURL) (string, bool) {
 }
 
 var (
-	postHTML = HTMLHandlers[pageData]().
+	postHTML = HTMLHandlersData[pageData]().
 			With(User, renderUser).
-			With(Image, ImageHandler(rewriteImage))
+			With(Image, ImageHandlerData(rewriteImage))
 	testData = pageData{users: map[string]string{"42": `al<ice>`}}
 )
 
-func render(c Config[pageData], src string, data pageData) string {
-	return string(NewRenderer(c).Append(nil, NewParser().Parse(src, fullSet), data))
+func render(c ConfigData[pageData], src string, data pageData) string {
+	return string(NewRendererData(c).Append(nil, NewParser().Parse(src, fullSet), data))
 }
 
 func TestHTML(t *testing.T) {
@@ -90,6 +90,7 @@ func TestHTML(t *testing.T) {
 			`<a href="http://a.b"` + rel + `>xyzu</a>`},
 		{"email", "[email]a@b.c[/email][email=a@b.c?cc=x]y[/email]", `<a href="mailto:a@b.c">a@b.c</a>y`},
 		{"user", "[user=42]bob[/user][user=7]<gone>[/user]", `<a href="/users/42">@al&lt;ice&gt;</a>&lt;gone&gt;`},
+		{"mailto image", "[img]mailto:a@b.c[/img]", "mailto:a@b.c"},
 		{"foreign image", "[img]https://evil.com/a.png[/img]", "https://evil.com/a.png"},
 
 		{"list", "[list]\n[*]a\n[*]b\n[/list]\n[list=1][*]c[/list][list=a][/list]",
@@ -120,7 +121,7 @@ func TestHTML(t *testing.T) {
 			"ab<table><tr></tr></table>"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := render(Config[pageData]{Handlers: postHTML}, tt.src, testData); got != tt.want {
+			if got := render(ConfigData[pageData]{Handlers: postHTML}, tt.src, testData); got != tt.want {
 				t.Errorf("%q\n got %s\nwant %s", tt.src, got, tt.want)
 			}
 		})
@@ -129,14 +130,14 @@ func TestHTML(t *testing.T) {
 
 func TestImageProxy(t *testing.T) {
 	data := pageData{proxy: true}
-	got := render(Config[pageData]{Handlers: postHTML}, "[img]https://x.y/a&b[/img]", data)
+	got := render(ConfigData[pageData]{Handlers: postHTML}, "[img]https://x.y/a&b[/img]", data)
 	if want := `<img src="/proxy?u=https://x.y/a&amp;b" alt="" loading="lazy">`; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
 }
 
 func TestPlainText(t *testing.T) {
-	plain := PlainTextHandlers[pageData]()
+	plain := PlainTextHandlersData[pageData]()
 	for _, tt := range []struct{ name, src, multi, single string }{
 		{"formatting", "a [b]b[/b] [color=red]c[/color]", "a b c", "a b c"},
 		{"not escaped", "<a> & 'b'", "<a> & 'b'", "<a> & 'b'"},
@@ -153,25 +154,26 @@ func TestPlainText(t *testing.T) {
 		{"dangling", "a [b]", "a [b]", "a [b]"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := render(Config[pageData]{Handlers: plain}, tt.src, testData); got != tt.multi {
+			if got := render(ConfigData[pageData]{Handlers: plain}, tt.src, testData); got != tt.multi {
 				t.Errorf("%q\n got %q\nwant %q", tt.src, got, tt.multi)
 			}
-			if got := render(Config[pageData]{Handlers: plain, LineBreak: " "}, tt.src, testData); got != tt.single {
+			line := ConfigData[pageData]{Handlers: plain, LineBreak: " "}
+			if got := render(line, tt.src, testData); got != tt.single {
 				t.Errorf("single line: %q\n got %q\nwant %q", tt.src, got, tt.single)
 			}
 		})
 	}
-	noQuotes := Config[pageData]{Handlers: plain.With(Quote, Omit)}
+	noQuotes := ConfigData[pageData]{Handlers: plain.With(Quote, Omit)}
 	if got := render(noQuotes, "[quote]a[/quote]b", testData); got != "b" {
 		t.Errorf("without quotes: %q", got)
 	}
 }
 
 func TestMaxLen(t *testing.T) {
-	plain := Config[pageData]{Handlers: PlainTextHandlers[pageData](), LineBreak: " "}
-	html := Config[pageData]{Handlers: postHTML}
+	plain := ConfigData[pageData]{Handlers: PlainTextHandlersData[pageData](), LineBreak: " "}
+	html := ConfigData[pageData]{Handlers: postHTML}
 	for _, tt := range []struct {
-		c         Config[pageData]
+		c         ConfigData[pageData]
 		src       string
 		max       int
 		want      string
@@ -191,7 +193,7 @@ func TestMaxLen(t *testing.T) {
 		{html, "[table][tr][td]ab[/td][td]c[/td][/tr][/table]", 1, "<table><tr><td>a</td></tr></table>", true},
 	} {
 		tt.c.MaxLen = tt.max
-		r := NewRenderer(tt.c)
+		r := NewRendererData(tt.c)
 		got := string(r.Append(nil, NewParser().Parse(tt.src, fullSet), testData))
 		if got != tt.want || r.IsTruncated() != tt.truncated {
 			t.Errorf("%q to %d\n got %q, %v\nwant %q, %v", tt.src, tt.max, got, r.IsTruncated(), tt.want, tt.truncated)
@@ -204,10 +206,10 @@ func TestHandlers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := HTMLHandlers[pageData]()
-	h := base.With("DICE", Wrap[pageData]("<dice>", "</dice>")).With(Bold, nil)
+	base := HTMLHandlersData[pageData]()
+	h := base.With("DICE", WrapData[pageData]("<dice>", "</dice>")).With(Bold, nil)
 	doc := NewParser().Parse("[dice]6[/dice][b]x[/b]", set)
-	r := NewRenderer(Config[pageData]{Handlers: h})
+	r := NewRendererData(ConfigData[pageData]{Handlers: h})
 	if got, want := string(r.Append([]byte("> "), doc, testData)), "> <dice>6</dice>x"; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
@@ -222,17 +224,17 @@ func TestHandlers(t *testing.T) {
 }
 
 func TestAsWritten(t *testing.T) {
-	h := func(w *Writer[pageData], n Node) { w.AsWritten(n) }
+	h := func(w *WriterData[pageData], n Node) { w.AsWritten(n) }
 	for _, tt := range []struct{ src, html, plain string }{
 		{`[url="<x>"]a[b]b[/b][/URL]c`, `[url=&#34;&lt;x&gt;&#34;]a<strong>b</strong>[/URL]c`, `[url="<x>"]ab[/URL]c`},
 		{"[url=x]a", "[url=x]a", "[url=x]a"},
 		{"[url]a[b]b[/b][/url]", "[url]a[b]b[/b][/url]", "[url]a[b]b[/b][/url]"},
 	} {
-		html := Config[pageData]{Handlers: HTMLHandlers[pageData]().With(URL, h)}
+		html := ConfigData[pageData]{Handlers: HTMLHandlersData[pageData]().With(URL, h)}
 		if got := render(html, tt.src, testData); got != tt.html {
 			t.Errorf("%q\n got %s\nwant %s", tt.src, got, tt.html)
 		}
-		plain := Config[pageData]{Handlers: PlainTextHandlers[pageData]().With(URL, h)}
+		plain := ConfigData[pageData]{Handlers: PlainTextHandlersData[pageData]().With(URL, h)}
 		if got := render(plain, tt.src, testData); got != tt.plain {
 			t.Errorf("%q\n got %s\nwant %s", tt.src, got, tt.plain)
 		}
@@ -262,7 +264,7 @@ func TestEscape(t *testing.T) {
 
 func TestCSS(t *testing.T) {
 	// Inline spoilers don't hide anything unless the stylesheet matches the handler's class.
-	html := render(Config[pageData]{Handlers: postHTML}, "[ispoiler]x[/ispoiler]", testData)
+	html := render(ConfigData[pageData]{Handlers: postHTML}, "[ispoiler]x[/ispoiler]", testData)
 	if class := "bbcode-spoiler"; !strings.Contains(html, `class="`+class+`"`) ||
 		!strings.Contains(CSS, "."+class+" ") {
 		t.Errorf("class %q is missing from the CSS or from %s", class, html)
@@ -331,11 +333,11 @@ func TestParseLink(t *testing.T) {
 func TestRenderNoAllocsWhenWarm(t *testing.T) {
 	p := NewParser()
 	var buf []byte
-	for name, c := range map[string]Config[pageData]{
+	for name, c := range map[string]ConfigData[pageData]{
 		"html":    {Handlers: postHTML},
-		"preview": {Handlers: PlainTextHandlers[pageData](), LineBreak: " ", MaxLen: 140},
+		"preview": {Handlers: PlainTextHandlersData[pageData](), LineBreak: " ", MaxLen: 140},
 	} {
-		r := NewRenderer(c)
+		r := NewRendererData(c)
 		if n := testing.AllocsPerRun(100, func() {
 			buf = r.Append(buf[:0], p.Parse(benchSrc, fullSet), testData)
 			p.Reset()
@@ -351,21 +353,21 @@ func FuzzRender(f *testing.F) {
 		f.Add(s, 10)
 	}
 	p := NewParser()
-	plain := PlainTextHandlers[pageData]()
+	plain := PlainTextHandlersData[pageData]()
 	f.Fuzz(func(t *testing.T, src string, maxLen int) {
 		defer p.Reset()
 		doc := p.Parse(src, fullSet)
-		out := func(c Config[pageData]) string {
-			return string(NewRenderer(c).Append(nil, doc, testData))
+		out := func(c ConfigData[pageData]) string {
+			return string(NewRendererData(c).Append(nil, doc, testData))
 		}
-		checkHTML(t, out(Config[pageData]{Handlers: postHTML}))
-		checkHTML(t, out(Config[pageData]{Handlers: postHTML, LineBreak: " ", MaxLen: maxLen}))
-		if line := out(Config[pageData]{Handlers: plain, LineBreak: " "}); strings.ContainsAny(line, "\n\t") ||
+		checkHTML(t, out(ConfigData[pageData]{Handlers: postHTML}))
+		checkHTML(t, out(ConfigData[pageData]{Handlers: postHTML, LineBreak: " ", MaxLen: maxLen}))
+		if line := out(ConfigData[pageData]{Handlers: plain, LineBreak: " "}); strings.ContainsAny(line, "\n\t") ||
 			strings.Contains(line, "  ") || strings.Trim(line, " ") != line {
 			t.Fatalf("not a tidy single line: %q", line)
 		}
 		if maxLen > 0 {
-			if n := len([]rune(out(Config[pageData]{Handlers: plain, MaxLen: maxLen}))); n > maxLen {
+			if n := len([]rune(out(ConfigData[pageData]{Handlers: plain, MaxLen: maxLen}))); n > maxLen {
 				t.Fatalf("%d characters, want at most %d", n, maxLen)
 			}
 		}
@@ -414,12 +416,12 @@ func checkHTML(t *testing.T, html string) {
 
 func BenchmarkRender(b *testing.B) {
 	doc := NewParser().Parse(benchSrc, fullSet)
-	for name, c := range map[string]Config[pageData]{
+	for name, c := range map[string]ConfigData[pageData]{
 		"html":    {Handlers: postHTML},
-		"preview": {Handlers: PlainTextHandlers[pageData](), LineBreak: " ", MaxLen: 140},
+		"preview": {Handlers: PlainTextHandlersData[pageData](), LineBreak: " ", MaxLen: 140},
 	} {
 		b.Run(name, func(b *testing.B) {
-			r := NewRenderer(c)
+			r := NewRendererData(c)
 			var buf []byte
 			b.ReportAllocs()
 			for b.Loop() {
@@ -434,7 +436,7 @@ func BenchmarkPage(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		p := NewParser()
-		r := NewRenderer(Config[pageData]{Handlers: postHTML})
+		r := NewRendererData(ConfigData[pageData]{Handlers: postHTML})
 		var docs [10]*Doc
 		for i := range docs {
 			docs[i] = p.Parse(benchSrc, fullSet)
@@ -448,7 +450,7 @@ func BenchmarkPage(b *testing.B) {
 
 func TestUnhandled(t *testing.T) {
 	tags := MustTagSet(Bold, Plain, User).MustWith(Tag{Name: "mention"}, Tag{Name: "dice"})
-	typo := HTMLHandlers[pageData]().With(User, renderUser).With("mentoin", renderUser).With("DICE", nil)
+	typo := HTMLHandlersData[pageData]().With(User, renderUser).With("mentoin", renderUser).With("DICE", nil)
 	if got, want := typo.Unhandled(tags), []string{"mention"}; !slices.Equal(got, want) {
 		t.Errorf("with a typo: got %q, want %q", got, want)
 	}
@@ -457,11 +459,11 @@ func TestUnhandled(t *testing.T) {
 	}
 
 	// A new built-in tag needs either a handler or a decision not to have one.
-	got := HTMLHandlers[pageData]().Unhandled(fullSet)
+	got := HTMLHandlersData[pageData]().Unhandled(fullSet)
 	if want := []string{Attach, Gallery, Media, User}; !slices.Equal(got, want) {
 		t.Errorf("HTMLHandlers: got %q, want %q", got, want)
 	}
-	if got := PlainTextHandlers[pageData]().Unhandled(fullSet); len(got) > 0 {
+	if got := PlainTextHandlersData[pageData]().Unhandled(fullSet); len(got) > 0 {
 		t.Errorf("PlainTextHandlers: got %q", got)
 	}
 }
@@ -469,13 +471,13 @@ func TestUnhandled(t *testing.T) {
 func TestMustHandle(t *testing.T) {
 	user := MustTagSet(Bold, User)
 	custom := MustTagSet(User).MustWith(Tag{Name: "dice"})
-	h := HTMLHandlers[pageData]()
+	h := HTMLHandlersData[pageData]()
 
 	// Checking against nothing, or against sets that are all handled, returns working handlers.
 	h.MustHandle()
 	handled := h.With(User, renderUser).With("dice", nil).MustHandle(user, custom)
 	const want = "<strong>x</strong>"
-	if got := render(Config[pageData]{Handlers: handled}, "[b]x[/b]", testData); got != want {
+	if got := render(ConfigData[pageData]{Handlers: handled}, "[b]x[/b]", testData); got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
 
@@ -490,25 +492,83 @@ func TestMustHandle(t *testing.T) {
 
 func TestEmptyHandlers(t *testing.T) {
 	const src = "[b]a < b[/b]\n[i]c[/i]"
-	stars := Wrap[pageData]("*", "*")
+	stars := WrapData[pageData]("*", "*")
 	for _, tt := range []struct {
 		name         string
-		handlers     Handlers[pageData]
+		handlers     HandlersData[pageData]
 		empty, stars string
 	}{
-		{"HTML", EmptyHTMLHandlers[pageData](), "a &lt; b<br>c", "*a &lt; b*<br>c"},
-		{"plain text", EmptyPlainTextHandlers[pageData](), "a < b\nc", "*a < b*\nc"},
+		{"HTML", EmptyHTMLHandlersData[pageData](), "a &lt; b<br>c", "*a &lt; b*<br>c"},
+		{"plain text", EmptyPlainTextHandlersData[pageData](), "a < b\nc", "*a < b*\nc"},
 	} {
-		if got := render(Config[pageData]{Handlers: tt.handlers}, src, testData); got != tt.empty {
+		if got := render(ConfigData[pageData]{Handlers: tt.handlers}, src, testData); got != tt.empty {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.empty)
 		}
 		// With must keep the kind of output.
 		withBold := tt.handlers.With(Bold, stars)
-		if got := render(Config[pageData]{Handlers: withBold}, src, testData); got != tt.stars {
+		if got := render(ConfigData[pageData]{Handlers: withBold}, src, testData); got != tt.stars {
 			t.Errorf("%s with bold: got %q, want %q", tt.name, got, tt.stars)
 		}
 		if got, want := tt.handlers.Unhandled(basicSet), []string{Bold, Italic}; !slices.Equal(got, want) {
 			t.Errorf("%s: Unhandled() = %q, want %q", tt.name, got, want)
 		}
+	}
+}
+
+// TestWithoutData covers the versions of everything for handlers that don't need any data.
+func TestWithoutData(t *testing.T) {
+	tags := MustTagSet(Bold, Italic, URL, Quote).MustWith(
+		Tag{Name: "pic", Content: ContentRaw},
+		Tag{Name: "link"},
+		Tag{Name: "box"},
+		Tag{Name: "shout"},
+	)
+	toCDN := func(_ *Writer, u ParsedURL) (string, bool) {
+		return "https://cdn.example/?" + u.Host, true
+	}
+	shout := func(w *Writer, n Node) {
+		w.Raw("<b>")
+		w.Children(n)
+		w.Raw("!</b>")
+	}
+	html := HTMLHandlers().
+		With(Bold, Wrap("<b>", "</b>")).
+		With("box", WrapBlock("<div>", "</div>")).
+		With("pic", ImageHandler(nil)).
+		With("link", LinkHandler(toCDN)).
+		With("shout", shout).
+		With(Quote, Omit).
+		MustHandle(tags)
+	const src = "[b]a[/b][quote]q[/quote][box]b[/box][pic]https://x.y/z[/pic][link=example.com]c[/link][shout]d[/shout]"
+	const want = `<b>a</b><div>b</div><img src="https://x.y/z" alt="" loading="lazy">` +
+		`<a href="https://cdn.example/?example.com" rel="nofollow ugc">c</a><b>d!</b>`
+
+	htmlPool := NewRendererPool(Config{Handlers: html})
+	for range 2 {
+		if got := htmlPool.Render(src, tags); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+
+	p := NewParser()
+	textPool := NewRendererPool(Config{Handlers: PlainTextHandlers(), MaxLen: 3})
+	r := textPool.Lease()
+	if got := string(r.Append([]byte("> "), p.Parse("[b]a < b[/b]", tags))); got != "> a <" || !r.IsTruncated() {
+		t.Errorf("got %q, truncated: %v", got, r.IsTruncated())
+	}
+	r.Release()
+	r.Release()
+	if a, b := textPool.Lease(), textPool.Lease(); a == b {
+		t.Error("releasing a renderer twice let it be leased twice")
+	}
+	// Not on lease, so this must do nothing.
+	NewRenderer(Config{}).Release()
+
+	doc := p.Parse("[b]a < b[/b]", tags)
+	if got := string(NewRenderer(Config{Handlers: EmptyHTMLHandlers()}).Append(nil, doc)); got != "a &lt; b" {
+		t.Errorf("EmptyHTMLHandlers: got %q", got)
+	}
+	if got := string(NewRenderer(Config{Handlers: EmptyPlainTextHandlers()}).Append(nil, doc)); got != "a < b" {
+		t.Errorf("EmptyPlainTextHandlers: got %q", got)
 	}
 }

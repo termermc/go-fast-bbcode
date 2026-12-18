@@ -5,22 +5,31 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
-// Handler renders one node. It must call [Writer.Children] where the node's contents belong, or leave it out to omit
-// them.
-//
-// T is the type of the caller's per-render data, available as [Writer.Data].
-type Handler[T any] func(w *Writer[T], n Node)
+// Handler renders one node. It must call [WriterData.Children] where the node's contents belong, or leave it out to
+// omit them.
+type Handler = HandlerData[struct{}]
+
+// HandlerData is a [Handler] that uses the caller's own data, such as the names of users. T is the type of the data,
+// which is available as Data in [WriterData].
+type HandlerData[T any] func(w *WriterData[T], n Node)
 
 // Handlers maps tag names to handlers. Tags without one just show their contents. Handlers never change once built, so
 // they can be shared freely.
 //
 // Start from [HTMLHandlers] or [PlainTextHandlers], or from [EmptyHTMLHandlers] or [EmptyPlainTextHandlers] to handle
 // every tag yourself. The zero value is the same as [EmptyHTMLHandlers].
-type Handlers[T any] struct {
-	byName map[string]Handler[T]
+//
+// See [HandlersData] for its methods.
+type Handlers = HandlersData[struct{}]
+
+// HandlersData is [Handlers] for handlers that use the caller's own data. Start from [HTMLHandlersData] or
+// [PlainTextHandlersData], or from [EmptyHTMLHandlersData] or [EmptyPlainTextHandlersData].
+type HandlersData[T any] struct {
+	byName map[string]HandlerData[T]
 
 	// Whether the output is plain text, not HTML.
 	plain bool
@@ -28,13 +37,13 @@ type Handlers[T any] struct {
 
 // With returns a copy of h using the given handler for a tag, replacing any existing one. A nil handler makes the tag
 // just show its contents. With panics if tag isn't a valid tag name.
-func (h Handlers[T]) With(tag string, handler Handler[T]) Handlers[T] {
+func (h HandlersData[T]) With(tag string, handler HandlerData[T]) HandlersData[T] {
 	var buf [maxTagName]byte
 	name, ok := foldName(&buf, tag)
 	if !ok {
 		panic("bbcode: invalid tag name " + tag)
 	}
-	byName := make(map[string]Handler[T], len(h.byName)+1)
+	byName := make(map[string]HandlerData[T], len(h.byName)+1)
 	maps.Copy(byName, h.byName)
 	byName[string(name)] = handler
 	h.byName = byName
@@ -42,11 +51,11 @@ func (h Handlers[T]) With(tag string, handler Handler[T]) Handlers[T] {
 }
 
 // Unhandled returns the names of the tags in set that h has no handler for, in alphabetical order. These just show
-// their contents, so a forgotten handler or a typo in its tag name is easy to miss. Use [Handlers.MustHandle] to check
-// for them when the program starts.
+// their contents, so a forgotten handler or a typo in its tag name is easy to miss. Use
+// [HandlersData.MustHandle] to check for them when the program starts.
 //
-// If a tag should just show its contents, use [Handlers.With] to give it a nil handler, and it won't be returned.
-func (h Handlers[T]) Unhandled(set *TagSet) []string {
+// If a tag should just show its contents, use [HandlersData.With] to give it a nil handler, and it won't be returned.
+func (h HandlersData[T]) Unhandled(set *TagSet) []string {
 	var names []string
 	for _, t := range set.tags[1:] {
 		if _, ok := h.byName[t.Name]; !ok {
@@ -57,9 +66,9 @@ func (h Handlers[T]) Unhandled(set *TagSet) []string {
 	return names
 }
 
-// MustHandle returns h unchanged, but panics if [Handlers.Unhandled] returns any tags for any of the given sets. It is
-// meant for handlers in package-level variables, so that a missing one stops the program from starting.
-func (h Handlers[T]) MustHandle(sets ...*TagSet) Handlers[T] {
+// MustHandle returns h unchanged, but panics if [HandlersData.Unhandled] returns any tags for any of the given sets. It
+// is meant for handlers in package-level variables, so that a missing one stops the program from starting.
+func (h HandlersData[T]) MustHandle(sets ...*TagSet) HandlersData[T] {
 	var missing []string
 	for _, set := range sets {
 		missing = append(missing, h.Unhandled(set)...)
@@ -71,9 +80,12 @@ func (h Handlers[T]) MustHandle(sets ...*TagSet) Handlers[T] {
 	return h
 }
 
-// Config configures a [Renderer].
-type Config[T any] struct {
-	Handlers Handlers[T]
+// Config configures a [Renderer] or [RendererPool]. See [ConfigData] for its fields.
+type Config = ConfigData[struct{}]
+
+// ConfigData configures a [RendererData] or [RendererPoolData]. T is the type of the data that the handlers use.
+type ConfigData[T any] struct {
+	Handlers HandlersData[T]
 
 	// LineBreak is written, unescaped, for each line break in the text. The default is "<br>" for HTML and "\n" for
 	// plain text.
@@ -88,46 +100,67 @@ type Config[T any] struct {
 
 // Renderer renders documents. It must not be used by more than one goroutine at a time, nor by a handler that it is
 // running. A [RendererPool] can lease one to each goroutine.
-type Renderer[T any] struct {
+type Renderer struct {
+	data RendererData[struct{}]
+}
+
+// NewRenderer returns a [Renderer] with the given configuration.
+func NewRenderer(config Config) *Renderer {
+	return &Renderer{data: *NewRendererData(config)}
+}
+
+// Append renders doc and appends the result to dst, returning the extended slice. Line breaks at the very start and end
+// are dropped.
+func (r *Renderer) Append(dst []byte, doc *Doc) []byte {
+	return r.data.Append(dst, doc, struct{}{})
+}
+
+// IsTruncated reports whether the last document was cut short by MaxLen in [Config].
+func (r *Renderer) IsTruncated() bool {
+	return r.data.IsTruncated()
+}
+
+// RendererData is a [Renderer] whose handlers use the caller's own data, which is given for each document.
+type RendererData[T any] struct {
 	_ cacheLinePad
 
-	config Config[T]
-	w      Writer[T]
+	config ConfigData[T]
+	w      WriterData[T]
 
 	// tables holds the handlers for each TagSet seen, indexed by slot.
-	tables map[*TagSet][]Handler[T]
+	tables map[*TagSet][]HandlerData[T]
 
 	// The last TagSet used and its table, as documents usually share one.
 	lastSet   *TagSet
-	lastTable []Handler[T]
+	lastTable []HandlerData[T]
 
-	// Reused by RendererPool.Render.
+	// Reused by render.
 	buf []byte
 
 	// Where Release returns this to, or nil if it isn't on lease.
-	pool *RendererPool[T]
+	pool *sync.Pool
 
 	_ cacheLinePad
 }
 
-// NewRenderer returns a [Renderer] with the given configuration.
-func NewRenderer[T any](config Config[T]) *Renderer[T] {
+// NewRendererData returns a [RendererData] with the given configuration.
+func NewRendererData[T any](config ConfigData[T]) *RendererData[T] {
 	if config.LineBreak == "" {
 		config.LineBreak = "<br>"
 		if config.Handlers.plain {
 			config.LineBreak = "\n"
 		}
 	}
-	return &Renderer[T]{
+	return &RendererData[T]{
 		config: config,
-		tables: make(map[*TagSet][]Handler[T]),
+		tables: make(map[*TagSet][]HandlerData[T]),
 	}
 }
 
 // Append renders doc and appends the result to dst, returning the extended slice. Line breaks at the very start and end
-// are dropped.
-func (r *Renderer[T]) Append(dst []byte, doc *Doc, data T) []byte {
-	r.w = Writer[T]{
+// are dropped. Handlers can use data as Data in [WriterData].
+func (r *RendererData[T]) Append(dst []byte, doc *Doc, data T) []byte {
+	r.w = WriterData[T]{
 		Data:       data,
 		buf:        dst,
 		doc:        doc,
@@ -141,16 +174,16 @@ func (r *Renderer[T]) Append(dst []byte, doc *Doc, data T) []byte {
 	r.w.nodes(0, uint32(len(doc.nodes)))
 	dst = r.w.buf
 	// Don't keep the caller's data alive.
-	r.w = Writer[T]{truncated: r.w.truncated}
+	r.w = WriterData[T]{truncated: r.w.truncated}
 	return dst
 }
 
-// IsTruncated reports whether the last document was cut short by [Config.MaxLen].
-func (r *Renderer[T]) IsTruncated() bool {
+// IsTruncated reports whether the last document was cut short by MaxLen in [ConfigData].
+func (r *RendererData[T]) IsTruncated() bool {
 	return r.w.truncated
 }
 
-func (r *Renderer[T]) table(set *TagSet) []Handler[T] {
+func (r *RendererData[T]) table(set *TagSet) []HandlerData[T] {
 	if r.lastSet != set {
 		r.lastTable = r.findTable(set)
 		r.lastSet = set
@@ -158,7 +191,7 @@ func (r *Renderer[T]) table(set *TagSet) []Handler[T] {
 	return r.lastTable
 }
 
-func (r *Renderer[T]) findTable(set *TagSet) []Handler[T] {
+func (r *RendererData[T]) findTable(set *TagSet) []HandlerData[T] {
 	if t, ok := r.tables[set]; ok {
 		return t
 	}
@@ -166,7 +199,7 @@ func (r *Renderer[T]) findTable(set *TagSet) []Handler[T] {
 		// The caller must be creating sets on the fly.
 		clear(r.tables)
 	}
-	t := make([]Handler[T], len(set.tags))
+	t := make([]HandlerData[T], len(set.tags))
 	for slot, tag := range set.tags {
 		t[slot] = r.config.Handlers.byName[tag.Name]
 	}
@@ -174,14 +207,27 @@ func (r *Renderer[T]) findTable(set *TagSet) []Handler[T] {
 	return t
 }
 
-// Writer is what a [Handler] writes its output to.
-type Writer[T any] struct {
-	// Data is the value passed to Renderer.Append.
+// render parses src and returns it rendered.
+func (r *RendererData[T]) render(src string, set *TagSet, data T) string {
+	p := sharedParsers.Lease()
+	defer p.Release()
+
+	out := r.Append(r.buf[:0], p.Parse(src, set), data)
+	r.buf = recycle(out)
+	return string(out)
+}
+
+// Writer is what a [Handler] writes its output to. See [WriterData] for its methods.
+type Writer = WriterData[struct{}]
+
+// WriterData is what a [HandlerData] writes its output to.
+type WriterData[T any] struct {
+	// Data is the value passed to RendererData.Append or RendererPoolData.Render.
 	Data T
 
 	buf      []byte
 	doc      *Doc
-	handlers []Handler[T]
+	handlers []HandlerData[T]
 
 	// Index of the tag being rendered, or noParent.
 	current uint32
@@ -212,16 +258,16 @@ type Writer[T any] struct {
 }
 
 // Children renders the contents of n.
-func (w *Writer[T]) Children(n Node) { w.nodes(n.index+1, n.data().next) }
+func (w *WriterData[T]) Children(n Node) { w.nodes(n.index+1, n.data().next) }
 
-func (w *Writer[T]) nodes(first, end uint32) {
+func (w *WriterData[T]) nodes(first, end uint32) {
 	for i := first; i < end && !w.truncated; i = w.doc.nodes[i].next {
 		w.Node(Node{w.doc, i})
 	}
 }
 
 // Node renders n itself with its usual handler. It is for handlers that need to treat some children specially.
-func (w *Writer[T]) Node(n Node) {
+func (w *WriterData[T]) Node(n Node) {
 	d := n.data()
 	if d.slot == textSlot {
 		w.Text(n.Content())
@@ -243,7 +289,7 @@ func (w *Writer[T]) Node(n Node) {
 
 // AsWritten renders n with its tags shown as text, as they were written, and its contents as usual. It is for handlers
 // that don't accept a tag, such as one with an invalid option.
-func (w *Writer[T]) AsWritten(n Node) {
+func (w *WriterData[T]) AsWritten(n Node) {
 	d := n.data()
 	w.Text(span{d.outer.start, d.inner.start}.of(w.doc.src))
 	if d.slot != textSlot {
@@ -271,7 +317,7 @@ func (n Node) isDangling() bool {
 
 // Parent returns the name of the tag that contains the node being rendered, or with a higher level, of that tag's
 // parent and so on. It returns [Text] if there is none. Parent(0) is the immediate parent.
-func (w *Writer[T]) Parent(level int) string {
+func (w *WriterData[T]) Parent(level int) string {
 	i := w.current
 	for ; i != noParent && level >= 0; level-- {
 		i = w.doc.nodes[i].parent
@@ -283,26 +329,26 @@ func (w *Writer[T]) Parent(level int) string {
 }
 
 // IsInside reports whether the node being rendered is inside a tag with the given name, at any depth.
-func (w *Writer[T]) IsInside(tag string) bool {
+func (w *WriterData[T]) IsInside(tag string) bool {
 	return w.current != noParent && Node{w.doc, w.current}.IsInside(tag)
 }
 
 // Raw writes markup as it is. It must never be given untrusted text.
-func (w *Writer[T]) Raw(markup string) {
+func (w *WriterData[T]) Raw(markup string) {
 	if !w.truncated {
 		w.flushBreaks()
 	}
 	w.buf = append(w.buf, markup...)
 }
 
-// Attr writes the value of a quoted attribute, escaping it. Unlike with [Writer.Text], line breaks are unchanged and
-// [Config.MaxLen] doesn't apply.
+// Attr writes the value of a quoted attribute, escaping it. Unlike with [WriterData.Text], line breaks are unchanged
+// and MaxLen in [ConfigData] doesn't apply.
 //
 // Escaping does not make a URL safe to link to. Use [ParseURL] for that.
-func (w *Writer[T]) Attr(value string) { w.escape(value) }
+func (w *WriterData[T]) Attr(value string) { w.escape(value) }
 
 // Text writes text, escaping it if the output is HTML, and replacing line breaks as configured.
-func (w *Writer[T]) Text(s string) {
+func (w *WriterData[T]) Text(s string) {
 	if w.singleLine || w.maxLen > 0 {
 		w.textSlow(s)
 		return
@@ -339,7 +385,7 @@ func (w *Writer[T]) Text(s string) {
 }
 
 // textSlow is Text for when characters must be counted or whitespace collapsed.
-func (w *Writer[T]) textSlow(s string) {
+func (w *WriterData[T]) textSlow(s string) {
 	for i := 0; i < len(s) && !w.truncated; {
 		c := s[i]
 		switch {
@@ -373,7 +419,7 @@ func (w *Writer[T]) textSlow(s string) {
 
 // plainRun returns the size in bytes and length in characters of the text at the start of s that can be output as it
 // is, up to limit characters. The first character is known to be such text.
-func (w *Writer[T]) plainRun(s string, limit int) (size, length int) {
+func (w *WriterData[T]) plainRun(s string, limit int) (size, length int) {
 	for size < len(s) && length < limit {
 		c := s[size]
 		switch {
@@ -396,8 +442,8 @@ func (w *Writer[T]) plainRun(s string, limit int) (size, length int) {
 }
 
 // Verbatim writes text for use inside <pre>, where line breaks and spaces are significant. When the output is plain
-// text, one line, or limited in length, it is the same as [Writer.Text].
-func (w *Writer[T]) Verbatim(s string) {
+// text, one line, or limited in length, it is the same as [WriterData.Text].
+func (w *WriterData[T]) Verbatim(s string) {
 	if w.plain || w.singleLine || w.maxLen > 0 {
 		w.Text(s)
 		return
@@ -411,7 +457,7 @@ func (w *Writer[T]) Verbatim(s string) {
 //
 // One line break on either side of an edge is dropped, since the block already starts a new line. In plain text, an
 // edge is itself a line break.
-func (w *Writer[T]) Edge() {
+func (w *WriterData[T]) Edge() {
 	if w.singleLine {
 		w.edge = true
 		return
@@ -423,7 +469,7 @@ func (w *Writer[T]) Edge() {
 	w.skipBreak = true
 }
 
-func (w *Writer[T]) lineBreakSeen() {
+func (w *WriterData[T]) lineBreakSeen() {
 	switch {
 	case w.singleLine:
 		w.breaks = 1
@@ -435,7 +481,7 @@ func (w *Writer[T]) lineBreakSeen() {
 }
 
 // pendingBreaks returns how many breaks flushBreaks will write.
-func (w *Writer[T]) pendingBreaks() int {
+func (w *WriterData[T]) pendingBreaks() int {
 	if !w.started {
 		return 0
 	}
@@ -447,7 +493,7 @@ func (w *Writer[T]) pendingBreaks() int {
 }
 
 // flushBreaks writes the breaks held back, and must precede any output.
-func (w *Writer[T]) flushBreaks() {
+func (w *WriterData[T]) flushBreaks() {
 	if w.breaks > 0 || w.edge {
 		n := w.pendingBreaks()
 		for range n {
@@ -468,7 +514,7 @@ var (
 	plainSpecial = [256]bool{'\n': true, '\r': true}
 )
 
-func (w *Writer[T]) escape(s string) {
+func (w *WriterData[T]) escape(s string) {
 	if w.plain {
 		w.buf = append(w.buf, s...)
 		return

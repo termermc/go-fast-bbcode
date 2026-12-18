@@ -1,14 +1,19 @@
 package bbcode
 
-// EmptyPlainTextHandlers returns plain-text handlers without any tags, to add your own to using [Handlers.With].
+// EmptyPlainTextHandlers returns plain-text handlers without any tags, to add your own to using [HandlersData.With].
 //
 // It is meant for sites whose tags have little in common with the built-in ones. Otherwise, start from
 // [PlainTextHandlers].
 //
 // The output is not escaped, so it must not be put in a page as it is. The [html/template] package escapes it by
 // default.
-func EmptyPlainTextHandlers[T any]() Handlers[T] {
-	return Handlers[T]{plain: true}
+func EmptyPlainTextHandlers() Handlers {
+	return EmptyPlainTextHandlersData[struct{}]()
+}
+
+// EmptyPlainTextHandlersData is like [EmptyPlainTextHandlers], for use with handlers that use the caller's own data.
+func EmptyPlainTextHandlersData[T any]() HandlersData[T] {
+	return HandlersData[T]{plain: true}
 }
 
 // PlainTextHandlers returns handlers that render the built-in tags as plain text, for things like previews and
@@ -19,16 +24,21 @@ func EmptyPlainTextHandlers[T any]() Handlers[T] {
 //
 // The output is not escaped, so it must not be put in a page as it is. The [html/template] package escapes it by
 // default.
-func PlainTextHandlers[T any]() Handlers[T] {
-	h := Handlers[T]{
+func PlainTextHandlers() Handlers {
+	return PlainTextHandlersData[struct{}]()
+}
+
+// PlainTextHandlersData is like [PlainTextHandlers], for use with handlers that use the caller's own data.
+func PlainTextHandlersData[T any]() HandlersData[T] {
+	h := HandlersData[T]{
 		plain: true,
-		byName: map[string]Handler[T]{
+		byName: map[string]HandlerData[T]{
 			Image:         Omit[T],
 			Media:         Omit[T],
 			Attach:        Omit[T],
 			Gallery:       Omit[T],
 			InlineSpoiler: textSpoiler[T],
-			Spoiler: func(w *Writer[T], n Node) {
+			Spoiler: func(w *WriterData[T], n Node) {
 				w.Edge()
 				textSpoiler(w, n)
 				w.Edge()
@@ -47,13 +57,13 @@ func PlainTextHandlers[T any]() Handlers[T] {
 	return h
 }
 
-// Omit is a [Handler] that shows nothing.
-func Omit[T any](*Writer[T], Node) {}
+// Omit is a [Handler] or [HandlerData] that shows nothing.
+func Omit[T any](*WriterData[T], Node) {}
 
-func textSpoiler[T any](w *Writer[T], _ Node) { w.Text("[spoiler]") }
+func textSpoiler[T any](w *WriterData[T], _ Node) { w.Text("[spoiler]") }
 
 // textBlock puts a tag's contents on their own line.
-func textBlock[T any](w *Writer[T], n Node) {
+func textBlock[T any](w *WriterData[T], n Node) {
 	w.Edge()
 	w.Children(n)
 	w.Edge()
