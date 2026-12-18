@@ -13,7 +13,7 @@ go get pkg.termer.net/fast-bbcode
 
  - Safe HTML rendering or plaintext rendering for previews and notifications
  - Extensible parser and renderer with custom tag support
- - Built-in support for most [XenForo's tags](https://xenforo.com/community/help/bb-codes/) with included CSS
+ - Built-in support for most [XenForo tags](https://xenforo.com/community/help/bb-codes/) with included CSS
  - Exclude certain tags or only use a subset of tags
  - Override rendering for built-in tags
  - Standalone parser, which can be used for finding tags without rendering (such as for finding mentioned users)
