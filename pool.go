@@ -58,6 +58,24 @@ func (rp *RendererPool[T]) Lease() *Renderer[T] {
 	return r
 }
 
+// sharedParsers holds the parsers for [RendererPool.Render].
+var sharedParsers ParserPool
+
+// Render parses src and returns it rendered, leasing a parser and a renderer to do so.
+//
+// Lease them yourself to get more out of a document than its output, to load data for many documents before rendering
+// them, or to call [Renderer.IsTruncated].
+func (rp *RendererPool[T]) Render(src string, set *TagSet, data T) string {
+	p := sharedParsers.Lease()
+	defer p.Release()
+	r := rp.Lease()
+	defer r.Release()
+
+	out := r.Append(r.buf[:0], p.Parse(src, set), data)
+	r.buf = recycle(out)
+	return string(out)
+}
+
 // Release returns the renderer to the [RendererPool] it was leased from. Output from it stays valid. The renderer must
 // not be used afterwards, so call [Renderer.IsTruncated] first if needed.
 //
@@ -69,6 +87,6 @@ func (r *Renderer[T]) Release() {
 	}
 	r.pool = nil
 	// If a handler panicked, this still refers to the document and the caller's data.
-	r.w = Writer[T]{stack: r.w.stack[:0]}
+	r.w = Writer[T]{}
 	pool.pool.Put(r)
 }

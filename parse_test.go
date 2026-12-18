@@ -151,8 +151,8 @@ func TestParseReuse(t *testing.T) {
 // for any input.
 func checkDoc(t testing.TB, d *Doc) {
 	t.Helper()
-	var check func(first, end uint32, within span, depth int)
-	check = func(first, end uint32, within span, depth int) {
+	var check func(parent, first, end uint32, within span, depth int)
+	check = func(parent, first, end uint32, within span, depth int) {
 		if depth > maxDepth {
 			t.Fatalf("depth %d exceeds limit", depth)
 		}
@@ -162,6 +162,9 @@ func checkDoc(t testing.TB, d *Doc) {
 			n := d.nodes[i]
 			if n.outer.start != pos || n.next <= i || n.next > end {
 				t.Fatalf("node %d %+v doesn't follow offset %d in %q", i, n, pos, d.src)
+			}
+			if n.parent != parent {
+				t.Fatalf("node %d has parent %d, want %d, in %q", i, n.parent, parent, d.src)
 			}
 			pos = n.outer.end
 			if n.slot == textSlot {
@@ -187,13 +190,13 @@ func checkDoc(t testing.TB, d *Doc) {
 					t.Fatalf("attribute %+v outside its tag %+v in %q", a, n, d.src)
 				}
 			}
-			check(i+1, n.next, n.inner, depth+1)
+			check(i, i+1, n.next, n.inner, depth+1)
 		}
 		if pos != within.end {
 			t.Fatalf("content ends at %d, want %d, in %q", pos, within.end, d.src)
 		}
 	}
-	check(0, uint32(len(d.nodes)), span{0, uint32(len(d.src))}, 0)
+	check(noParent, 0, uint32(len(d.nodes)), span{0, uint32(len(d.src))}, 0)
 }
 
 func FuzzParse(f *testing.F) {

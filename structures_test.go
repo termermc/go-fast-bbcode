@@ -127,6 +127,28 @@ func TestDoc(t *testing.T) {
 	}
 }
 
+func TestIsInside(t *testing.T) {
+	const src = "[user=1]a[/user][quote][user=2]b[/user][b][user=3]c[/user][/b][/quote][user=4]d[/user]"
+	p := NewParser()
+	// Parents are relative to each document, so check one that isn't the parser's first.
+	p.Parse(src, fullSet)
+	var quoted, others []string
+	for n := range p.Parse(src, fullSet).All(User) {
+		id, _ := n.Option()
+		if n.IsInside("QUOTE") {
+			quoted = append(quoted, id)
+		} else {
+			others = append(others, id)
+		}
+		if n.IsInside(User) || n.IsInside("unknown") {
+			t.Errorf("user %s is inside itself or an unknown tag", id)
+		}
+	}
+	if !slices.Equal(quoted, []string{"2", "3"}) || !slices.Equal(others, []string{"1", "4"}) {
+		t.Errorf("quoted %q, others %q", quoted, others)
+	}
+}
+
 func TestEmptyDoc(t *testing.T) {
 	d := build(t, NewParser(), "", func(*builder) {})
 	if got := dump(d.Children()); got != "" {
@@ -259,8 +281,8 @@ func TestNoAllocsWhenWarm(t *testing.T) {
 }
 
 func TestNodeSize(t *testing.T) {
-	if got := unsafe.Sizeof(node{}); got != 28 {
-		t.Errorf("node is %d bytes, want 28", got)
+	if got := unsafe.Sizeof(node{}); got != 32 {
+		t.Errorf("node is %d bytes, want 32", got)
 	}
 }
 
@@ -442,5 +464,68 @@ func TestMustTagSetPanics(t *testing.T) {
 			}()
 			MustTagSet(names...)
 		}()
+	}
+}
+
+func TestWithout(t *testing.T) {
+	names := func(s *TagSet) []string {
+		var names []string
+		for _, tag := range s.tags[1:] {
+			names = append(names, tag.Name)
+		}
+		return names
+	}
+	base := MustTagSet(Bold, List, ListItem, Italic).MustWith(
+		// Listed before its container, to check that order doesn't matter.
+		Tag{Name: "subitem", ItemOf: "item"},
+		Tag{Name: "item", ItemOf: "menu"},
+		Tag{Name: "menu"},
+	)
+	all := names(base)
+	for _, tt := range []struct {
+		remove, want []string
+	}{
+		{nil, all},
+		{[]string{"B"}, []string{List, ListItem, Italic, "subitem", "item", "menu"}},
+		{[]string{List}, []string{Bold, Italic, "subitem", "item", "menu"}},
+		{[]string{List, ListItem}, []string{Bold, Italic, "subitem", "item", "menu"}},
+		{[]string{ListItem}, []string{Bold, List, Italic, "subitem", "item", "menu"}},
+		{[]string{"menu", Bold}, []string{List, ListItem, Italic}},
+		{all, nil},
+	} {
+		if got := names(base.Without(tt.remove...)); !slices.Equal(got, tt.want) {
+			t.Errorf("Without(%q) = %q, want %q", tt.remove, got, tt.want)
+		}
+	}
+	if got := names(base); !slices.Equal(got, all) {
+		t.Errorf("the original set is now %q", got)
+	}
+
+	// A removed tag is literal text, and its name can be reused.
+	p := NewParser()
+	const src = "[b]x[/b][i]y[/i]"
+	if got, want := dump(p.Parse(src, base.Without(Bold)).Children()), `"[b]x[/b]" i("y")`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	raw := base.Without(Italic).MustWith(Tag{Name: Italic, Content: ContentRaw})
+	if got, want := dump(p.Parse("[i][b]x[/b][/i]", raw).Children()), `i("[b]x[/b]")`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+func TestTagSetPanics(t *testing.T) {
+	for name, f := range map[string]func(){
+		"Without a tag not in the set": func() { MustTagSet(Bold).Without(Italic) },
+		"Without an invalid name":      func() { MustTagSet(Bold).Without("") },
+		"MustWith a duplicate":         func() { MustTagSet(Bold).MustWith(Tag{Name: Bold}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("no panic")
+				}
+			}()
+			f()
+		})
 	}
 }

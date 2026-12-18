@@ -134,6 +134,14 @@ func (p *Parser) nextAttr() uint32 {
 	return uint32(len(p.attrs) - p.attrBase)
 }
 
+// parent returns the index of the innermost open tag, or noParent.
+func (p *Parser) parent() uint32 {
+	if len(p.stack) == 0 {
+		return noParent
+	}
+	return p.stack[len(p.stack)-1].node
+}
+
 // addText adds text to the innermost open tag, joining it to the preceding text if they are adjacent.
 func (p *Parser) addText(s span) {
 	if s.start == s.end {
@@ -147,9 +155,10 @@ func (p *Parser) addText(s span) {
 		}
 	}
 	p.nodes = append(p.nodes, node{
-		outer: s,
-		inner: s,
-		next:  p.nextNode() + 1,
+		outer:  s,
+		inner:  s,
+		parent: p.parent(),
+		next:   p.nextNode() + 1,
 	})
 	p.textOpen = true
 }
@@ -173,11 +182,13 @@ func (p *Parser) openTag(slot uint16, tag span, firstAttr uint32) bool {
 	if len(p.stack) >= maxDepth {
 		return false
 	}
+	parent := p.parent()
 	p.stack = append(p.stack, openTag{node: p.nextNode(), slot: slot})
 	p.slots[slot].open++
 	p.nodes = append(p.nodes, node{
 		outer:     tag,
 		inner:     span{tag.end, tag.end},
+		parent:    parent,
 		attrStart: firstAttr,
 		attrCount: uint16(p.nextAttr() - firstAttr),
 		slot:      slot,

@@ -103,3 +103,19 @@ func BenchmarkPagePooled(b *testing.B) {
 		p.Release()
 	}
 }
+
+func TestPoolRender(t *testing.T) {
+	renderers := NewRendererPool(Config[pageData]{Handlers: postHTML})
+	first := renderers.Render("[b]first[/b] [user=42]x[/user]", fullSet, testData)
+	second := renderers.Render("[i]second[/i]", fullSet, pageData{})
+	// The renderer's buffer is reused, which must not affect earlier output.
+	if want := `<strong>first</strong> <a href="/users/42">@al&lt;ice&gt;</a>`; first != want {
+		t.Errorf("got %s, want %s", first, want)
+	}
+	if want := "<em>second</em>"; second != want {
+		t.Errorf("got %s, want %s", second, want)
+	}
+	if got := renderers.Render("", fullSet, testData); got != "" {
+		t.Errorf("got %q for an empty source", got)
+	}
+}

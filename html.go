@@ -40,6 +40,9 @@ func HTMLHandlers[T any]() Handlers[T] {
 		TableHeader:   htmlTableCell[T]("<th>", "</th>"),
 		TableCell:     htmlTableCell[T]("<td>", "</td>"),
 		Heading:       htmlHeading[T],
+
+		// Shows its contents.
+		Plain: nil,
 	}}
 }
 

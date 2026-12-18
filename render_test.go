@@ -2,6 +2,7 @@ package bbcode
 
 import (
 	"html"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -220,6 +221,24 @@ func TestHandlers(t *testing.T) {
 	}
 }
 
+func TestAsWritten(t *testing.T) {
+	h := func(w *Writer[pageData], n Node) { w.AsWritten(n) }
+	for _, tt := range []struct{ src, html, plain string }{
+		{`[url="<x>"]a[b]b[/b][/URL]c`, `[url=&#34;&lt;x&gt;&#34;]a<strong>b</strong>[/URL]c`, `[url="<x>"]ab[/URL]c`},
+		{"[url=x]a", "[url=x]a", "[url=x]a"},
+		{"[url]a[b]b[/b][/url]", "[url]a[b]b[/b][/url]", "[url]a[b]b[/b][/url]"},
+	} {
+		html := Config[pageData]{Handlers: HTMLHandlers[pageData]().With(URL, h)}
+		if got := render(html, tt.src, testData); got != tt.html {
+			t.Errorf("%q\n got %s\nwant %s", tt.src, got, tt.html)
+		}
+		plain := Config[pageData]{Handlers: PlainTextHandlers[pageData]().With(URL, h)}
+		if got := render(plain, tt.src, testData); got != tt.plain {
+			t.Errorf("%q\n got %s\nwant %s", tt.src, got, tt.plain)
+		}
+	}
+}
+
 // Every byte value at every position, next to ordinary and special bytes.
 func TestEscape(t *testing.T) {
 	for length := range 5 {
@@ -424,5 +443,25 @@ func BenchmarkPage(b *testing.B) {
 		for _, d := range docs {
 			buf = r.Append(buf, d, testData)
 		}
+	}
+}
+
+func TestUnhandled(t *testing.T) {
+	tags := MustTagSet(Bold, Plain, User).MustWith(Tag{Name: "mention"}, Tag{Name: "dice"})
+	typo := HTMLHandlers[pageData]().With(User, renderUser).With("mentoin", renderUser).With("DICE", nil)
+	if got, want := typo.Unhandled(tags), []string{"mention"}; !slices.Equal(got, want) {
+		t.Errorf("with a typo: got %q, want %q", got, want)
+	}
+	if got := typo.With("mention", renderUser).Unhandled(tags); len(got) > 0 {
+		t.Errorf("with all handled: got %q", got)
+	}
+
+	// A new built-in tag needs either a handler or a decision not to have one.
+	got := HTMLHandlers[pageData]().Unhandled(fullSet)
+	if want := []string{Attach, Gallery, Media, User}; !slices.Equal(got, want) {
+		t.Errorf("HTMLHandlers: got %q, want %q", got, want)
+	}
+	if got := PlainTextHandlers[pageData]().Unhandled(fullSet); len(got) > 0 {
+		t.Errorf("PlainTextHandlers: got %q", got)
 	}
 }

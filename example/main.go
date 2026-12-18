@@ -17,7 +17,9 @@ const maxSource = 64 << 10
 
 // These are shared by every request. The pools lease each one its own parser and renderers.
 var (
-	tags    = bbcode.MustTagSet(bbcode.AllTagNames()...)
+	tags = bbcode.MustTagSet(bbcode.AllTagNames()...).
+		// These need handlers that know about the site's users and media.
+		Without(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery)
 	parsers bbcode.ParserPool
 	html    = bbcode.NewRendererPool(bbcode.Config[struct{}]{Handlers: bbcode.HTMLHandlers[struct{}]()})
 	preview = bbcode.NewRendererPool(bbcode.Config[struct{}]{

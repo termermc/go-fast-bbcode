@@ -244,7 +244,7 @@ type packedEntry struct {
 const textSlot = 0
 
 // MustTagSet returns a set of built-in tags. It panics if a name is repeated or is not a built-in tag. Use
-// [TagSet.With] to add custom tags.
+// [TagSet.MustWith] or [TagSet.With] to add custom tags.
 func MustTagSet(names ...string) *TagSet {
 	tags := make([]Tag, len(names))
 	for i, name := range names {
@@ -267,6 +267,50 @@ func MustTagSet(names ...string) *TagSet {
 // s is not modified. A custom tag may use a built-in tag's name if s does not already include that tag.
 func (s *TagSet) With(custom ...Tag) (*TagSet, error) {
 	return newTagSet(slices.Concat(s.tags[1:], custom))
+}
+
+// MustWith is like [TagSet.With], but panics if there is an error. It is meant for sets that are fixed at compile time,
+// such as those in package-level variables.
+func (s *TagSet) MustWith(custom ...Tag) *TagSet {
+	set, err := s.With(custom...)
+	if err != nil {
+		panic(err)
+	}
+	return set
+}
+
+// Without returns a new set containing the tags in s except the given ones. It also leaves out any items of those tags,
+// such as [ListItem] if [List] is removed. It panics if a tag is not in s.
+//
+// The tags used in tables are not items, so to disallow tables, remove [Table], [TableRow], [TableHeader] and
+// [TableCell].
+func (s *TagSet) Without(names ...string) *TagSet {
+	removed := make(map[string]bool, len(names))
+	for _, name := range names {
+		slot, ok := s.lookup(name)
+		if !ok {
+			panic(fmt.Sprintf("bbcode: tag %q is not in the set", name))
+		}
+		removed[s.tags[slot].Name] = true
+	}
+
+	// An item may itself have items, so repeat until there is nothing more to remove.
+	tags := slices.Clone(s.tags[1:])
+	for before := -1; before != len(tags); {
+		before = len(tags)
+		tags = slices.DeleteFunc(tags, func(t Tag) bool {
+			if removed[t.ItemOf] {
+				removed[t.Name] = true
+			}
+			return removed[t.Name]
+		})
+	}
+
+	set, err := newTagSet(tags)
+	if err != nil {
+		panic(err)
+	}
+	return set
 }
 
 func newTagSet(tags []Tag) (*TagSet, error) {

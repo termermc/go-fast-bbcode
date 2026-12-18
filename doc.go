@@ -3,6 +3,7 @@ package bbcode
 
 import (
 	"iter"
+	"math"
 	"strings"
 )
 
@@ -25,6 +26,9 @@ type node struct {
 	// The content between the tags. For text, this is the same as outer.
 	inner span
 
+	// Index of the tag that this is directly inside, or noParent.
+	parent uint32
+
 	// Index just past this node's descendants.
 	next uint32
 
@@ -36,6 +40,8 @@ type node struct {
 	// The tag's slot in the TagSet, or textSlot.
 	slot uint16
 }
+
+const noParent = math.MaxUint32
 
 // attr is one attribute. An empty name marks the option in [tag=option].
 type attr struct {
@@ -135,6 +141,27 @@ func (n Node) Contains(tag string) bool {
 		if d.slot == slot {
 			return true
 		}
+	}
+	return false
+}
+
+// IsInside reports whether the node is inside a tag with the given name, at any depth. For example, it can tell whether
+// a mention is part of a quote.
+func (n Node) IsInside(tag string) bool {
+	parent := n.data().parent
+	if parent == noParent {
+		return false
+	}
+	slot, ok := n.doc.set.lookup(tag)
+	if !ok {
+		return false
+	}
+	for parent != noParent {
+		d := &n.doc.nodes[parent]
+		if d.slot == slot {
+			return true
+		}
+		parent = d.parent
 	}
 	return false
 }

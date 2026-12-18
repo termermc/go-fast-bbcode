@@ -39,6 +39,22 @@ func (h Handlers[T]) With(tag string, handler Handler[T]) Handlers[T] {
 	return h
 }
 
+// Unhandled returns the names of the tags in set that h has no handler for, in alphabetical order. These just show
+// their contents, so a forgotten handler or a typo in its tag name is easy to miss. It is a good idea to check that
+// this returns nothing in a test.
+//
+// If a tag should just show its contents, use [Handlers.With] to give it a nil handler, and it won't be returned.
+func (h Handlers[T]) Unhandled(set *TagSet) []string {
+	var names []string
+	for _, t := range set.tags[1:] {
+		if _, ok := h.byName[t.Name]; !ok {
+			names = append(names, t.Name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // Config configures a [Renderer].
 type Config[T any] struct {
 	Handlers Handlers[T]
@@ -63,6 +79,13 @@ type Renderer[T any] struct {
 	// tables holds the handlers for each TagSet seen, indexed by slot.
 	tables map[*TagSet][]Handler[T]
 
+	// The last TagSet used and its table, as documents usually share one.
+	lastSet   *TagSet
+	lastTable []Handler[T]
+
+	// Reused by RendererPool.Render.
+	buf []byte
+
 	// Where Release returns this to, or nil if it isn't on lease.
 	pool *RendererPool[T]
 }
@@ -86,7 +109,7 @@ func (r *Renderer[T]) Append(dst []byte, doc *Doc, data T) []byte {
 		buf:        dst,
 		doc:        doc,
 		handlers:   r.table(doc.set),
-		stack:      r.w.stack[:0],
+		current:    noParent,
 		lineBreak:  r.config.LineBreak,
 		maxLen:     r.config.MaxLen,
 		plain:      r.config.Handlers.plain,
@@ -95,7 +118,7 @@ func (r *Renderer[T]) Append(dst []byte, doc *Doc, data T) []byte {
 	r.w.nodes(0, uint32(len(doc.nodes)))
 	dst = r.w.buf
 	// Don't keep the caller's data alive.
-	r.w = Writer[T]{stack: r.w.stack, truncated: r.w.truncated}
+	r.w = Writer[T]{truncated: r.w.truncated}
 	return dst
 }
 
@@ -105,6 +128,14 @@ func (r *Renderer[T]) IsTruncated() bool {
 }
 
 func (r *Renderer[T]) table(set *TagSet) []Handler[T] {
+	if r.lastSet != set {
+		r.lastTable = r.findTable(set)
+		r.lastSet = set
+	}
+	return r.lastTable
+}
+
+func (r *Renderer[T]) findTable(set *TagSet) []Handler[T] {
 	if t, ok := r.tables[set]; ok {
 		return t
 	}
@@ -129,8 +160,8 @@ type Writer[T any] struct {
 	doc      *Doc
 	handlers []Handler[T]
 
-	// Slots of the nodes being rendered, outermost first.
-	stack []uint16
+	// Index of the tag being rendered, or noParent.
+	current uint32
 
 	lineBreak  string
 	maxLen     int
@@ -177,13 +208,25 @@ func (w *Writer[T]) Node(n Node) {
 		w.Text(n.Source())
 		return
 	}
-	w.stack = append(w.stack, d.slot)
+	outer := w.current
+	w.current = n.index
 	if h := w.handlers[d.slot]; h != nil {
 		h(w, n)
 	} else {
 		w.Children(n)
 	}
-	w.stack = w.stack[:len(w.stack)-1]
+	w.current = outer
+}
+
+// AsWritten renders n with its tags shown as text, as they were written, and its contents as usual. It is for handlers
+// that don't accept a tag, such as one with an invalid option.
+func (w *Writer[T]) AsWritten(n Node) {
+	d := n.data()
+	w.Text(span{d.outer.start, d.inner.start}.of(w.doc.src))
+	if d.slot != textSlot {
+		w.Children(n)
+	}
+	w.Text(span{d.inner.end, d.outer.end}.of(w.doc.src))
 }
 
 // isDangling reports whether n is an unclosed tag with nothing in it, like the last tag in "hello [b]". These are shown
@@ -206,19 +249,19 @@ func (n Node) isDangling() bool {
 // Parent returns the name of the tag that contains the node being rendered, or with a higher level, of that tag's
 // parent and so on. It returns [Text] if there is none. Parent(0) is the immediate parent.
 func (w *Writer[T]) Parent(level int) string {
-	if i := len(w.stack) - 2 - level; i >= 0 {
-		return w.doc.set.tags[w.stack[i]].Name
+	i := w.current
+	for ; i != noParent && level >= 0; level-- {
+		i = w.doc.nodes[i].parent
 	}
-	return Text
+	if i == noParent {
+		return Text
+	}
+	return Node{w.doc, i}.Tag()
 }
 
 // IsInside reports whether the node being rendered is inside a tag with the given name, at any depth.
 func (w *Writer[T]) IsInside(tag string) bool {
-	slot, ok := w.doc.set.lookup(tag)
-	if !ok || len(w.stack) == 0 {
-		return false
-	}
-	return slices.Contains(w.stack[:len(w.stack)-1], slot)
+	return w.current != noParent && Node{w.doc, w.current}.IsInside(tag)
 }
 
 // Raw writes markup as it is. It must never be given untrusted text.
@@ -241,30 +284,38 @@ func (w *Writer[T]) Text(s string) {
 		w.textSlow(s)
 		return
 	}
-	for len(s) > 0 {
-		if s[0] == '\n' {
+	special := &htmlSpecial
+	if w.plain {
+		special = &plainSpecial
+	}
+	start := 0
+	for i := range len(s) {
+		c := s[i]
+		if !special[c] {
+			continue
+		}
+		if start < i {
+			w.flushBreaks()
+			w.buf = append(w.buf, s[start:i]...)
+		}
+		start = i + 1
+		switch {
+		case c == '\n':
 			w.lineBreakSeen()
-			s = s[1:]
-			continue
+		case c == '\r' && start < len(s) && s[start] == '\n':
+			// Part of the line break.
+		default:
+			w.flushBreaks()
+			w.buf = appendEntity(w.buf, c)
 		}
-		if strings.HasPrefix(s, "\r\n") {
-			s = s[1:]
-			continue
-		}
-		line := s
-		if i := strings.IndexByte(s, '\n'); i >= 0 {
-			line = s[:i]
-		}
-		s = s[len(line):]
-		if s != "" {
-			line = strings.TrimSuffix(line, "\r")
-		}
+	}
+	if start < len(s) {
 		w.flushBreaks()
-		w.escape(line)
+		w.buf = append(w.buf, s[start:]...)
 	}
 }
 
-// textSlow is Text for when characters must be handled individually.
+// textSlow is Text for when characters must be counted or whitespace collapsed.
 func (w *Writer[T]) textSlow(s string) {
 	for i := 0; i < len(s) && !w.truncated; {
 		c := s[i]
@@ -286,27 +337,39 @@ func (w *Writer[T]) textSlow(s string) {
 			return
 		}
 		w.flushBreaks()
-		if c >= utf8.RuneSelf {
-			_, size := utf8.DecodeRuneInString(s[i:])
-			w.escape(s[i : i+size])
-			w.length++
-			i += size
-			continue
-		}
-		// Take as many ordinary characters as possible at once. The first is known to be one, or a '\r' that isn't part
-		// of a line break.
 		limit := len(s)
 		if w.maxLen > 0 {
-			limit = min(limit, i+w.maxLen-w.length)
+			limit = w.maxLen - w.length
 		}
-		end := i + 1
-		for end < limit && s[end] < utf8.RuneSelf && (s[end] > ' ' || s[end] == ' ' && !w.singleLine) {
-			end++
-		}
-		w.escape(s[i:end])
-		w.length += end - i
-		i = end
+		size, length := w.plainRun(s[i:], limit)
+		w.escape(s[i : i+size])
+		w.length += length
+		i += size
 	}
+}
+
+// plainRun returns the size in bytes and length in characters of the text at the start of s that can be output as it
+// is, up to limit characters. The first character is known to be such text.
+func (w *Writer[T]) plainRun(s string, limit int) (size, length int) {
+	for size < len(s) && length < limit {
+		c := s[size]
+		switch {
+		case c > ' ' && c < utf8.RuneSelf || size == 0 && c < utf8.RuneSelf:
+			size++
+		case c >= utf8.RuneSelf:
+			_, n := utf8.DecodeRuneInString(s[size:])
+			size += n
+		case c == ' ' && !w.singleLine:
+			size++
+		case c == ' ' && length+1 < limit && size+1 < len(s) && s[size+1] > ' ':
+			// A lone space between words, with room for something after it.
+			size++
+		default:
+			return size, length
+		}
+		length++
+	}
+	return size, length
 }
 
 // Verbatim writes text for use inside <pre>, where line breaks and spaces are significant. When the output is plain
@@ -375,8 +438,12 @@ func (w *Writer[T]) flushBreaks() {
 	w.started = true
 }
 
-// needsEscape marks the bytes that are special in HTML.
-var needsEscape = [256]bool{'&': true, '<': true, '>': true, '"': true, '\'': true}
+// htmlSpecial marks the bytes that can't be copied to HTML as they are, and plainSpecial those that can't be copied to
+// plain text.
+var (
+	htmlSpecial  = [256]bool{'&': true, '<': true, '>': true, '"': true, '\'': true, '\n': true, '\r': true}
+	plainSpecial = [256]bool{'\n': true, '\r': true}
+)
 
 func (w *Writer[T]) escape(s string) {
 	if w.plain {
@@ -389,23 +456,29 @@ func (w *Writer[T]) escape(s string) {
 func appendEscaped(dst []byte, s string) []byte {
 	start := 0
 	for i := range len(s) {
-		if !needsEscape[s[i]] {
+		if !htmlSpecial[s[i]] {
 			continue
 		}
 		dst = append(dst, s[start:i]...)
+		dst = appendEntity(dst, s[i])
 		start = i + 1
-		switch s[i] {
-		case '&':
-			dst = append(dst, "&amp;"...)
-		case '<':
-			dst = append(dst, "&lt;"...)
-		case '>':
-			dst = append(dst, "&gt;"...)
-		case '"':
-			dst = append(dst, "&#34;"...)
-		case '\'':
-			dst = append(dst, "&#39;"...)
-		}
 	}
 	return append(dst, s[start:]...)
+}
+
+// appendEntity appends c, escaped if it is special in HTML.
+func appendEntity(dst []byte, c byte) []byte {
+	switch c {
+	case '&':
+		return append(dst, "&amp;"...)
+	case '<':
+		return append(dst, "&lt;"...)
+	case '>':
+		return append(dst, "&gt;"...)
+	case '"':
+		return append(dst, "&#34;"...)
+	case '\'':
+		return append(dst, "&#39;"...)
+	}
+	return append(dst, c)
 }

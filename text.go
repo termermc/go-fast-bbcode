@@ -25,6 +25,11 @@ func PlainTextHandlers[T any]() Handlers[T] {
 		Table, TableRow, TableHeader, TableCell, Heading} {
 		h.byName[tag] = textBlock[T]
 	}
+	// These show their contents. They are listed so that Handlers.Unhandled doesn't report them.
+	for _, tag := range []string{Bold, Italic, Underline, Strike, Color, Font, Size, URL, Email, User, InlineCode,
+		Plain} {
+		h.byName[tag] = nil
+	}
 	return h
 }
 
