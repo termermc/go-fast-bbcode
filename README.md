@@ -181,13 +181,15 @@ A handler writes to a `Writer`:
 
 - `w.Raw` writes raw output, unescaped. Never use it for user input.
 - `w.Text` writes text, escaped. Suitable for user input.
-- `w.Attr` writes the value of an HTML attribute, escaped. `w.IntAttr` does the same for integers.
+- `w.Attr` writes the value of an HTML attribute, escaped. `w.IntAttr` and `w.FloatAttr` do the same for
+  integers and floats.
 - `w.Children(n)` writes the tag's contents, rendered with their own handlers. Leave it out to drop them.
 - `w.AsWritten(n)` shows the tag as the user typed it, escaped. It's useful as a fallback when a tag isn't valid.
 - `w.Block(open, n, close)` writes the tag's contents with markup around them that starts a new line, such as a `<div>`.
 
 It reads the tag from a `Node`: `n.Option()` is the value in `[tag=value]`, `n.Attr("name")` the value in
-`[tag name=value]`, and `n.Content()` the source of its contents. `n.IntAttr("name")` only accepts integers.
+`[tag name=value]`, and `n.Content()` the source of its contents. `n.IntAttr("name")` only accepts integers,
+and `n.FloatAttr("name")` only decimal numbers.
 
 `Wrap` and `WrapBlock` make handlers that put fixed markup around a tag's contents, and `Omit` hides a tag completely.
 

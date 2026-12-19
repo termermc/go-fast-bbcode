@@ -377,6 +377,12 @@ func (w *WriterData[T]) IntAttr(value int) {
 	w.buf = strconv.AppendInt(w.buf, int64(value), 10)
 }
 
+// FloatAttr is like [WriterData.Attr], for floats, such as those from [Node.FloatAttr]. It writes as many decimals as
+// are needed to represent the value exactly, and never an exponent.
+func (w *WriterData[T]) FloatAttr(value float64) {
+	w.buf = strconv.AppendFloat(w.buf, value, 'f', -1, 64)
+}
+
 // Text writes text, escaping it if the output is HTML, and replacing line breaks as configured.
 func (w *WriterData[T]) Text(s string) {
 	if w.singleLine || w.maxLen > 0 {

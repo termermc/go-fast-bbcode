@@ -237,3 +237,19 @@ func (n Node) IntAttr(name string) (value int, ok bool) {
 	}
 	return value, true
 }
+
+// FloatAttr returns the value of the first attribute with the given name as a decimal number, such as "1.5" or "2e3",
+// and whether there was one that is valid. As with [Node.Attr], an empty name gets the option. The value is never
+// infinite or NaN, but can otherwise be any float64, so check its range.
+func (n Node) FloatAttr(name string) (value float64, ok bool) {
+	s, ok := n.Attr(name)
+	// ParseFloat also accepts hexadecimal, infinity and NaN, which all need other characters.
+	if !ok || strings.Trim(s, "0123456789+-.eE") != "" {
+		return 0, false
+	}
+	value, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, false
+	}
+	return value, true
+}

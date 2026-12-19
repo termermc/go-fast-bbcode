@@ -150,6 +150,42 @@ func TestIntAttr(t *testing.T) {
 	t.Fatal("no image found")
 }
 
+func TestFloatAttr(t *testing.T) {
+	const src = `[img="7" a=1.5 b=-.25 c=2e3 d=5px e='' f=1e999 g=0x1p4 h=inf i=NaN j=1_0 k=1.2.3 l=1x2]x[/img]`
+	for n := range NewParser().Parse(src, fullSet).All(Image.Name) {
+		for _, tt := range []struct {
+			name string
+			want float64
+			ok   bool
+		}{
+			{"", 7, true}, {"a", 1.5, true}, {"A", 1.5, true}, {"b", -0.25, true}, {"c", 2000, true}, {"d", 0, false},
+			{"e", 0, false}, {"f", 0, false}, {"g", 0, false}, {"h", 0, false}, {"i", 0, false}, {"j", 0, false},
+			{"k", 0, false}, {"l", 0, false}, {"missing", 0, false},
+		} {
+			if got, ok := n.FloatAttr(tt.name); got != tt.want || ok != tt.ok {
+				t.Errorf("FloatAttr(%q) = %v, %v, want %v, %v", tt.name, got, ok, tt.want, tt.ok)
+			}
+		}
+		return
+	}
+	t.Fatal("no image found")
+}
+
+func TestWriterFloatAttr(t *testing.T) {
+	for _, tt := range []struct {
+		value float64
+		want  string
+	}{
+		{0, "0"}, {7, "7"}, {1.5, "1.5"}, {-0.25, "-0.25"}, {0.1, "0.1"}, {1e21, "1000000000000000000000"},
+	} {
+		var w WriterData[struct{}]
+		w.FloatAttr(tt.value)
+		if got := string(w.buf); got != tt.want {
+			t.Errorf("FloatAttr(%v) wrote %q, want %q", tt.value, got, tt.want)
+		}
+	}
+}
+
 func TestCategories(t *testing.T) {
 	const (
 		game TagCategory = CategoryCustom << iota
