@@ -8,6 +8,8 @@ import (
 // EmptyHTMLHandlers returns HTML handlers without any tags, to add your own to using [HandlersData.With]. Text is
 // escaped.
 //
+// As with [HTMLHandlers], the page must be UTF-8.
+//
 // It is meant for sites whose tags have little in common with the built-in ones. Otherwise, start from [HTMLHandlers].
 func EmptyHTMLHandlers() Handlers {
 	return EmptyHTMLHandlersData[struct{}]()
@@ -25,6 +27,9 @@ func EmptyHTMLHandlersData[T any]() HandlersData[T] {
 //
 // The output is meant to be styled with [CSS]. In particular, [InlineSpoiler] relies on it to hide its contents until
 // they are clicked.
+//
+// The page must be UTF-8 and say so, such as with "Content-Type: text/html; charset=utf-8". In other encodings,
+// escaping may not be enough to make text safe.
 func HTMLHandlers() Handlers {
 	return HTMLHandlersData[struct{}]()
 }
