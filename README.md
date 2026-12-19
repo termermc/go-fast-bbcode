@@ -88,7 +88,7 @@ Add custom tags with `MustWith`:
 ```go
 var postTags = bbcode.MustTagSet(bbcode.AllTagNames()...).
 	MustWith(
-		bbcode.Tag{Name: "mention"},
+		bbcode.Tag{Name: "mention", Category: bbcode.CategoryLink},
 
 		// The content of a `[youtube]` is a video ID, not BBCode, so its content should be passed to the renderer raw.
 		bbcode.Tag{Name: "youtube", Content: bbcode.ContentRaw},
@@ -189,6 +189,11 @@ func renderMention(w *bbcode.WriterData[PageData], n bbcode.Node) {
 		w.AsWritten(n)
 		return
 	}
+	if w.IsInsideCategory(bbcode.CategoryLink) {
+		// Links can't be inside each other.
+		w.Text("@" + name)
+		return
+	}
 	w.Raw(`<a href="/users/`)
 	w.Attr(id)
 	w.Raw(`">@`)
@@ -235,7 +240,7 @@ handlers with `MustHandle` and the tag sets you'll use them with:
 
 ```go
 var siteTags = bbcode.MustTagSet(bbcode.Bold, bbcode.User).
-	MustWith(bbcode.Tag{Name: "mention"})
+	MustWith(bbcode.Tag{Name: "mention", Category: bbcode.CategoryLink})
 
 var siteHandlers = bbcode.HTMLHandlersData[PageData]().
 	With("mentoin", renderMention). // oops
