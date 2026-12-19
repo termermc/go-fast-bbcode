@@ -51,6 +51,9 @@ The output is escaped, so it's safe to put in a page. With `html/template`, pass
 element with the class `bbcode`, and serve the stylesheet in `bbcode.CSS` to style it. The stylesheet is needed for
 spoilers to hide their contents.
 
+The page must be UTF-8 and say so, such as with the header `Content-Type: text/html; charset=utf-8`. In other encodings,
+escaping may not be enough to make text safe.
+
 Everything here is safe to use from many goroutines at once.
 
 ## Choosing tags
@@ -329,7 +332,7 @@ Plain text isn't escaped, so let `html/template` escape it, as it does for strin
 ## Links and images
 
 `[url]` accepts `http:`, `https:` and `mailto:` URLs, and adds `https://` to links without a scheme, such as
-`example.com`.
+`example.com`. A `mailto:` URL can only have a plain address, without things like `?bcc=`.
 `[img]` only accepts full `http:` and `https:` URLs. Anything else is shown as text.
 
 Images can be given a size in pixels, as in `[img width=100 height=50]https://example.com/a.png[/img]`. Either may be
@@ -371,6 +374,10 @@ func renderVideo(w *bbcode.Writer, n bbcode.Node) {
 
 var videoTag = bbcode.Tag{Name: "video", Content: bbcode.ContentRaw}
 ```
+
+`Host` is safe to compare with the hosts you allow. Blocking hosts is harder, as the same one can be written in other
+ways, such as `ｅxample.com` for `example.com`. See the documentation of `ParsedURL` for what to do about that. If your
+server fetches URLs itself, like an image proxy does, it must also refuse to connect to private addresses.
 
 `ParseLink` is the same, but also accepts links without a scheme, as `[url]` does. For the path or query, pass
 `u.String()` to `net/url` after checking it.

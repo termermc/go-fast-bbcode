@@ -94,6 +94,9 @@ func TestHTML(t *testing.T) {
 			`<a href="http://a.b"` + rel + `>xyzu</a>`},
 		{"email", "[email]a@b.c[/email][email=a@b.c?cc=x]y[/email]", `<a href="mailto:a@b.c">a@b.c</a>y`},
 		{"user", "[user=42]bob[/user][user=7]<gone>[/user]", `<a href="/users/42">@al&lt;ice&gt;</a>&lt;gone&gt;`},
+		{"mailto link", "[url=mailto:a@b.c]x[/url][url=mailto:a@b.c?bcc=d@e.f]y[/url]",
+			`<a href="mailto:a@b.c" rel="nofollow ugc">x</a>y`},
+		{"fake https", "[url=httpſ://a.b/../x]x[/url][img]httpſ://a.b/../x[/img]", "xhttpſ://a.b/../x"},
 		{"mailto image", "[img]mailto:a@b.c[/img]", "mailto:a@b.c"},
 		{"foreign image", "[img]https://evil.com/a.png[/img]", "https://evil.com/a.png"},
 		{"foreign image with size", "[img width=10]https://evil.com/a.png[/img]", "https://evil.com/a.png"},
@@ -346,6 +349,10 @@ func TestParseURL(t *testing.T) {
 		"https://example.com.evil.com/":   "example.com.evil.com",
 		"mailto:a@b.c":                    "",
 		"https://example.com/javascript:": "example.com",
+		"http://127.0.0.1:80/":            "127.0.0.1",
+		"https://1.example.3com/":         "1.example.3com",
+		"https://example.0xyz":            "example.0xyz",
+		"https://İMGUR.com/":              "İmgur.com",
 	} {
 		u, ok := ParseURL(src)
 		if !ok || u.Host != host || u.String() != strings.TrimSpace(src) {
@@ -359,6 +366,10 @@ func TestParseURL(t *testing.T) {
 		"javascript:alert(1)", "JaVaScRiPt:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "vbscript:x",
 		"\x01javascript:x",
 		" javascript:x", "ht\ttps://a.b", "https://a.b/\x00", "mailto:",
+		"httpſ://example.com/../../logout", "HTTPſ://example.com",
+		"mailto:a@b.c?bcc=x@y.z", "mailto:a@b.c,x@y.z", "mailto:a%0a@b.c", "mailto:a",
+		"http://127.1/", "http://2130706433/", "http://0x7f.1/", "http://0x7F000001", "http://127.0.0.01/",
+		"http://127.0.0.1./", "http://1.2.3.4.5/", "http://256.0.0.1/", "http://example.1/", "http://example.0x/",
 	} {
 		if u, ok := ParseURL(src); ok {
 			t.Errorf("ParseURL(%q) accepted with host %q", src, u.Host)

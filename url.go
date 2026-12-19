@@ -1,13 +1,21 @@
 package bbcode
 
-import "strings"
+import (
+	"net/netip"
+	"strings"
+)
 
 // ParsedURL is an absolute URL that is safe to link to.
 type ParsedURL struct {
 	// Scheme is "http", "https" or "mailto".
 	Scheme string
 
-	// Host is the lowercase host without any port. It is empty for mailto.
+	// Host is the host without any port, with its ASCII letters in lowercase. It is empty for mailto.
+	//
+	// It is safe to compare with the hosts you allow. To block hosts, be aware that the same one can be written in other
+	// ways: with a dot at the end, or with non-ASCII characters that browsers convert, such as "ｅxample.com" for
+	// "example.com". Either turn down hosts with non-ASCII characters, or convert them first using ToASCII of the
+	// Lookup profile in golang.org/x/net/idna.
 	Host string
 
 	raw string
@@ -21,7 +29,10 @@ func (u ParsedURL) String() string {
 // ParseURL checks that s is an absolute http, https or mailto URL, and finds its host in the same way a browser would.
 //
 // It is deliberately strict. It rejects anything that browsers and servers might read differently, such as user names
-// ("https://good.com@evil.com"), backslashes, control characters and escapes in the host.
+// ("https://good.com@evil.com"), backslashes, control characters and escapes in the host, and IPv4 addresses that aren't
+// written in the usual way ("127.1"). A mailto URL can only have a plain address, as it could otherwise set headers.
+//
+// It does not check where a host leads, so a server that fetches URLs must itself refuse to connect to private addresses.
 func ParseURL(s string) (u ParsedURL, ok bool) {
 	s = strings.TrimSpace(s)
 	for i := range len(s) {
@@ -34,12 +45,15 @@ func ParseURL(s string) (u ParsedURL, ok bool) {
 		return ParsedURL{}, false
 	}
 	switch {
-	case strings.EqualFold(scheme, "https"):
+	case isScheme(scheme, "https"):
 		u.Scheme = "https"
-	case strings.EqualFold(scheme, "http"):
+	case isScheme(scheme, "http"):
 		u.Scheme = "http"
-	case strings.EqualFold(scheme, "mailto"):
-		return ParsedURL{Scheme: "mailto", raw: s}, rest != ""
+	case isScheme(scheme, "mailto"):
+		if !isEmail(rest) {
+			return ParsedURL{}, false
+		}
+		return ParsedURL{Scheme: "mailto", raw: s}, true
 	default:
 		return ParsedURL{}, false
 	}
@@ -66,9 +80,64 @@ func ParseURL(s string) (u ParsedURL, ok bool) {
 			return ParsedURL{}, false
 		}
 	}
-	u.Host = strings.ToLower(host)
+	if isOddIPv4(host) {
+		return ParsedURL{}, false
+	}
+	u.Host = lowerASCII(host)
 	u.raw = s
 	return u, true
+}
+
+// isScheme reports whether s is the given lowercase scheme, ignoring ASCII case. Unlike [strings.EqualFold], it doesn't
+// take "httpſ" to be "https", which browsers would treat as a relative URL.
+func isScheme(s, scheme string) bool {
+	if len(s) != len(scheme) {
+		return false
+	}
+	for i := range len(s) {
+		// This only turns letters into lowercase letters, and schemes have nothing else.
+		if s[i]|0x20 != scheme[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// lowerASCII returns s with its ASCII letters in lowercase. Unlike [strings.ToLower], it leaves other letters alone, as
+// some have an ASCII lowercase form but are different to browsers, such as "İ".
+func lowerASCII(s string) string {
+	for i := range len(s) {
+		if 'A' <= s[i] && s[i] <= 'Z' {
+			b := []byte(s)
+			for ; i < len(b); i++ {
+				if 'A' <= b[i] && b[i] <= 'Z' {
+					b[i] += 'a' - 'A'
+				}
+			}
+			return string(b)
+		}
+	}
+	return s
+}
+
+// isOddIPv4 reports whether browsers would take host to be an IPv4 address, or an invalid one, although it isn't
+// written in the usual way. They do so for any host whose last part is a number, such as "127.1" or "0x7f000001".
+func isOddIPv4(host string) bool {
+	last := strings.TrimSuffix(host, ".")
+	last = last[strings.LastIndexByte(last, '.')+1:]
+	if last == "" || last[0] < '0' || last[0] > '9' {
+		return false
+	}
+	digits := "0123456789"
+	if len(last) >= 2 && last[0] == '0' && last[1]|0x20 == 'x' {
+		last = last[2:]
+		digits = "0123456789abcdefABCDEF"
+	}
+	if strings.Trim(last, digits) != "" {
+		return false
+	}
+	_, err := netip.ParseAddr(host)
+	return err != nil
 }
 
 // ParseLink is like [ParseURL], but if s has no scheme and starts with a domain name, such as "www.example.com/page",
