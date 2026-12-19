@@ -2,6 +2,7 @@ package bbcode
 
 import (
 	"math"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -47,8 +48,8 @@ type Parser struct {
 	stack []openTag
 	slots []slotState
 
-	// Where Release returns this to, or nil if it isn't on lease.
-	pool *ParserPool
+	// How many times a ParserLease has released this.
+	releases atomic.Uint64
 
 	_ cacheLinePad
 }

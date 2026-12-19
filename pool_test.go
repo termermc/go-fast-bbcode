@@ -2,6 +2,7 @@ package bbcode
 
 import (
 	"fmt"
+	"runtime"
 	"sync"
 	"testing"
 )
@@ -31,33 +32,81 @@ func TestPools(t *testing.T) {
 	wg.Wait()
 }
 
-// A second Release must not put the same thing in the pool twice, or two callers could end up sharing it.
-func TestReleaseTwice(t *testing.T) {
-	var parsers ParserPool
-	p := parsers.Lease()
-	p.Release()
-	p.Release()
-	if parsers.Lease() == parsers.Lease() {
-		t.Error("parser leased twice")
-	}
+// testReleaseOnce checks that a lease can't affect a later lease of the same thing once it has been released, not even
+// through a copy made before that. leased returns what a lease is for, or nil if it was released.
+func testReleaseOnce[L any, P interface {
+	*L
+	Release()
+}, V comparable](t *testing.T, lease func() L, leased func(L) V) {
+	t.Helper()
+	var none V
+	// The pool may drop things, so try until it reuses one.
+	for range 1000 {
+		first := lease()
+		unreleased := first
+		P(&first).Release()
+		if leased(first) != none {
+			t.Fatal("still usable after Release")
+		}
 
-	renderers := NewRendererPoolData(ConfigData[pageData]{Handlers: postHTML})
-	r := renderers.Lease()
-	r.Release()
-	r.Release()
-	if renderers.Lease() == renderers.Lease() {
-		t.Error("renderer leased twice")
+		second := lease()
+		if leased(second) != leased(unreleased) {
+			continue
+		}
+		P(&first).Release()
+		P(&unreleased).Release()
+		third := lease()
+		if leased(third) == leased(second) {
+			t.Error("leased again while on lease")
+		}
+		return
 	}
+	t.Fatal("the pool never reused anything")
 }
 
-func TestReleaseUnpooled(t *testing.T) {
-	p := NewParser()
-	d := p.Parse("[b]x[/b]", fullSet)
-	p.Release()
-	if got, want := dump(d.Children()), `b("x")`; got != want {
-		t.Errorf("got %s, want %s", got, want)
+func TestReleaseOnce(t *testing.T) {
+	var parsers ParserPool
+	testReleaseOnce(t, parsers.Lease, func(l ParserLease) *Parser {
+		return l.Parser
+	})
+	renderers := NewRendererPool(Config{Handlers: HTMLHandlers()})
+	testReleaseOnce(t, renderers.Lease, func(l RendererLease) *Renderer {
+		return l.Renderer
+	})
+	renderersData := NewRendererPoolData(ConfigData[pageData]{Handlers: postHTML})
+	testReleaseOnce(t, renderersData.Lease, func(l RendererLeaseData[pageData]) *RendererData[pageData] {
+		return l.RendererData
+	})
+
+	// Not from a pool, so there is nothing to release.
+	var zero ParserLease
+	zero.Release()
+}
+
+// Releasing too often must not let goroutines share a parser.
+func TestReleaseOnceConcurrently(t *testing.T) {
+	var parsers ParserPool
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			for j := range 2000 {
+				src := fmt.Sprintf("[b]%d %d[/b]", i, j)
+				p := parsers.Lease()
+				unreleased := p
+				d := p.Parse(src, fullSet)
+				runtime.Gosched()
+				if got := d.Source(); got != src {
+					t.Errorf("got %q, want %q", got, src)
+					return
+				}
+				p.Release()
+				runtime.Gosched()
+				p.Release()
+				unreleased.Release()
+			}
+		})
 	}
-	NewRendererData(ConfigData[pageData]{Handlers: postHTML}).Release()
+	wg.Wait()
 }
 
 func TestReleaseAfterPanic(t *testing.T) {
@@ -67,14 +116,15 @@ func TestReleaseAfterPanic(t *testing.T) {
 		}),
 	})
 	p := NewParser()
-	r := renderers.Lease()
+	lease := renderers.Lease()
+	r := lease.RendererData
 	func() {
 		defer func() {
 			if recover() == nil {
 				t.Error("no panic")
 			}
 		}()
-		defer r.Release()
+		defer lease.Release()
 		r.Append(nil, p.Parse("[b][i]x[/i][/b]", fullSet), testData)
 	}()
 	if r.w.doc != nil || r.w.Data.users != nil {

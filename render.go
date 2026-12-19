@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -138,8 +138,8 @@ type RendererData[T any] struct {
 	// Reused by render.
 	buf []byte
 
-	// Where Release returns this to, or nil if it isn't on lease.
-	pool *sync.Pool
+	// How many times a lease has released this.
+	releases atomic.Uint64
 
 	_ cacheLinePad
 }
@@ -210,8 +210,8 @@ func (r *RendererData[T]) findTable(set *TagSet) []HandlerData[T] {
 
 // render parses src and returns it rendered.
 func (r *RendererData[T]) render(src string, set *TagSet, data T) string {
-	p := sharedParsers.Lease()
-	defer p.Release()
+	p := sharedParsers.get()
+	defer sharedParsers.put(p)
 
 	out := r.Append(r.buf[:0], p.Parse(src, set), data)
 	r.buf = recycle(out)

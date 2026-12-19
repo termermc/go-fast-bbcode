@@ -651,12 +651,6 @@ func TestWithoutData(t *testing.T) {
 		t.Errorf("got %q, truncated: %v", got, r.IsTruncated())
 	}
 	r.Release()
-	r.Release()
-	if a, b := textPool.Lease(), textPool.Lease(); a == b {
-		t.Error("releasing a renderer twice let it be leased twice")
-	}
-	// Not on lease, so this must do nothing.
-	NewRenderer(Config{}).Release()
 
 	doc := p.Parse("[b]a < b[/b]", tags)
 	if got := string(NewRenderer(Config{Handlers: EmptyHTMLHandlers()}).Append(nil, doc)); got != "a &lt; b" {

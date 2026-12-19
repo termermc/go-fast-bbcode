@@ -4,35 +4,61 @@ import "sync"
 
 // ParserPool leases out parsers, so that their memory is reused between requests. The zero value is ready to use.
 //
-// Many goroutines may call [ParserPool.Lease] concurrently, but the [Parser] returned by it must still be used only by
-// one goroutine at a time.
+// Many goroutines may call [ParserPool.Lease] concurrently, but the [ParserLease] returned by it must still be used by
+// only one goroutine at a time.
 type ParserPool struct {
 	pool sync.Pool
 }
 
-// Lease returns a parser that is the caller's alone until it calls [Parser.Release].
-func (pp *ParserPool) Lease() *Parser {
+// ParserLease is a [Parser] on lease from a [ParserPool]. It has all the methods of the parser, and
+// [ParserLease.Release] to return it to the pool. To pass just the parser to a function, use the Parser field.
+type ParserLease struct {
+	// Parser is nil once the lease is released, so using it after that panics.
+	*Parser
+
+	pool *ParserPool
+
+	// The parser's releases when the lease began.
+	releases uint64
+}
+
+// Lease returns a parser that is the caller's alone until it calls [ParserLease.Release].
+func (pp *ParserPool) Lease() ParserLease {
+	p := pp.get()
+	return ParserLease{
+		Parser:   p,
+		pool:     pp,
+		releases: p.releases.Load(),
+	}
+}
+
+// Release resets the parser and returns it to the [ParserPool] it was leased from. As with [Parser.Reset], every [Doc]
+// from it becomes invalid, though strings taken from them stay valid.
+//
+// Releasing a lease again does nothing, even if it is through a copy of the lease. The parser must not be used
+// afterward, including through a copy.
+func (l *ParserLease) Release() {
+	p := l.Parser
+	if p == nil {
+		return
+	}
+	l.Parser = nil
+	if p.releases.CompareAndSwap(l.releases, l.releases+1) {
+		l.pool.put(p)
+	}
+}
+
+func (pp *ParserPool) get() *Parser {
 	p, ok := pp.pool.Get().(*Parser)
 	if !ok {
 		p = NewParser()
 	}
-	p.pool = pp
 	return p
 }
 
-// Release resets the parser and returns it to the [ParserPool] it was leased from, if any.
-// As with [Parser.Reset], every [Doc] from it becomes invalid, though strings taken from them stay valid. The parser
-// must not be used afterward.
-//
-// If the parser does not belong to a pool, such as one created with [NewParser], this is a no-op.
-func (p *Parser) Release() {
-	pool := p.pool
-	if pool == nil {
-		return
-	}
-	p.pool = nil
+func (pp *ParserPool) put(p *Parser) {
 	p.Reset()
-	pool.pool.Put(p)
+	pp.pool.Put(p)
 }
 
 // sharedParsers holds the parsers for [RendererPool.Render] and [RendererPoolData.Render].
@@ -46,38 +72,64 @@ type RendererPool struct {
 	pool   sync.Pool
 }
 
+// RendererLease is a [Renderer] on lease from a [RendererPool]. It has all the methods of the renderer, and
+// [RendererLease.Release] to return it to the pool. To pass just the renderer to a function, use the Renderer field.
+type RendererLease struct {
+	// Renderer is nil once the lease is released, so using it after that panics.
+	*Renderer
+
+	pool *RendererPool
+
+	// The renderer's releases when the lease began.
+	releases uint64
+}
+
 // NewRendererPool returns a pool of renderers with the given configuration.
 func NewRendererPool(config Config) *RendererPool {
 	return &RendererPool{config: config}
 }
 
-// Lease returns a renderer that is the caller's alone until it calls [Renderer.Release].
-func (rp *RendererPool) Lease() *Renderer {
-	r, ok := rp.pool.Get().(*Renderer)
-	if !ok {
-		r = NewRenderer(rp.config)
-	}
-	r.data.pool = &rp.pool
-	return r
+// Lease returns a renderer that is the caller's alone until it calls [RendererLease.Release].
+func (rp *RendererPool) Lease() RendererLease {
+	r := rp.get()
+	return RendererLease{Renderer: r, pool: rp, releases: r.data.releases.Load()}
 }
 
 // Render parses src and returns it rendered, leasing a parser and a renderer to do so.
 //
 // Lease them yourself to get more out of a document than its output, or to call [Renderer.IsTruncated].
 func (rp *RendererPool) Render(src string, set *TagSet) string {
-	r := rp.Lease()
-	defer r.Release()
+	r := rp.get()
+	defer rp.put(r)
 	return r.data.render(src, set, struct{}{})
 }
 
-// Release returns the renderer to the [RendererPool] it was leased from. Output from it stays valid. The renderer must
-// not be used afterwards, so call [Renderer.IsTruncated] first if needed.
+// Release returns the renderer to the [RendererPool] it was leased from. Output from it stays valid.
 //
-// It does nothing if the renderer isn't on lease, which includes renderers made with [NewRenderer].
-func (r *Renderer) Release() {
-	if pool := r.data.endLease(); pool != nil {
-		pool.Put(r)
+// Releasing a lease again does nothing, even if it is through a copy of the lease. The renderer must not be used
+// afterward, including through a copy, so call [Renderer.IsTruncated] first if needed.
+func (l *RendererLease) Release() {
+	r := l.Renderer
+	if r == nil {
+		return
 	}
+	l.Renderer = nil
+	if r.data.releases.CompareAndSwap(l.releases, l.releases+1) {
+		l.pool.put(r)
+	}
+}
+
+func (rp *RendererPool) get() *Renderer {
+	r, ok := rp.pool.Get().(*Renderer)
+	if !ok {
+		r = NewRenderer(rp.config)
+	}
+	return r
+}
+
+func (rp *RendererPool) put(r *Renderer) {
+	r.data.forget()
+	rp.pool.Put(r)
 }
 
 // RendererPoolData is a [RendererPool] whose handlers use the caller's own data, which is given for each document. Use
@@ -87,19 +139,28 @@ type RendererPoolData[T any] struct {
 	pool   sync.Pool
 }
 
+// RendererLeaseData is a [RendererData] on lease from a [RendererPoolData]. It has all the methods of the renderer, and
+// [RendererLeaseData.Release] to return it to the pool. To pass just the renderer to a function, use the RendererData
+// field.
+type RendererLeaseData[T any] struct {
+	// RendererData is nil once the lease is released, so using it after that panics.
+	*RendererData[T]
+
+	pool *RendererPoolData[T]
+
+	// The renderer's releases when the lease began.
+	releases uint64
+}
+
 // NewRendererPoolData returns a pool of renderers with the given configuration.
 func NewRendererPoolData[T any](config ConfigData[T]) *RendererPoolData[T] {
 	return &RendererPoolData[T]{config: config}
 }
 
-// Lease returns a renderer that is the caller's alone until it calls [RendererData.Release].
-func (rp *RendererPoolData[T]) Lease() *RendererData[T] {
-	r, ok := rp.pool.Get().(*RendererData[T])
-	if !ok {
-		r = NewRendererData(rp.config)
-	}
-	r.pool = &rp.pool
-	return r
+// Lease returns a renderer that is the caller's alone until it calls [RendererLeaseData.Release].
+func (rp *RendererPoolData[T]) Lease() RendererLeaseData[T] {
+	r := rp.get()
+	return RendererLeaseData[T]{RendererData: r, pool: rp, releases: r.releases.Load()}
 }
 
 // Render parses src and returns it rendered, leasing a parser and a renderer to do so. Handlers can use data as Data in
@@ -108,28 +169,41 @@ func (rp *RendererPoolData[T]) Lease() *RendererData[T] {
 // Lease them yourself to get more out of a document than its output, to load data for many documents before rendering
 // them, or to call [RendererData.IsTruncated].
 func (rp *RendererPoolData[T]) Render(src string, set *TagSet, data T) string {
-	r := rp.Lease()
-	defer r.Release()
+	r := rp.get()
+	defer rp.put(r)
 	return r.render(src, set, data)
 }
 
-// Release returns the renderer to the [RendererPoolData] it was leased from. Output from it stays valid. The renderer
-// must not be used afterwards, so call [RendererData.IsTruncated] first if needed.
+// Release returns the renderer to the [RendererPoolData] it was leased from. Output from it stays valid.
 //
-// It does nothing if the renderer isn't on lease, which includes renderers made with [NewRendererData].
-func (r *RendererData[T]) Release() {
-	if pool := r.endLease(); pool != nil {
-		pool.Put(r)
+// Releasing a lease again does nothing, even if it is through a copy of the lease. The renderer must not be used
+// afterward, including through a copy, so call [RendererData.IsTruncated] first if needed.
+func (l *RendererLeaseData[T]) Release() {
+	r := l.RendererData
+	if r == nil {
+		return
+	}
+	l.RendererData = nil
+	if r.releases.CompareAndSwap(l.releases, l.releases+1) {
+		l.pool.put(r)
 	}
 }
 
-// endLease prepares the renderer for its next lease. It returns the pool to put it in, or nil if it isn't on lease.
-func (r *RendererData[T]) endLease() *sync.Pool {
-	pool := r.pool
-	if pool != nil {
-		r.pool = nil
-		// If a handler panicked, this still refers to the document and the caller's data.
-		r.w = WriterData[T]{}
+func (rp *RendererPoolData[T]) get() *RendererData[T] {
+	r, ok := rp.pool.Get().(*RendererData[T])
+	if !ok {
+		r = NewRendererData(rp.config)
 	}
-	return pool
+	return r
+}
+
+func (rp *RendererPoolData[T]) put(r *RendererData[T]) {
+	r.forget()
+	rp.pool.Put(r)
+}
+
+// forget drops what the renderer still refers to of the document and the caller's data, which is only the case if a
+// handler panicked.
+func (r *RendererData[T]) forget() {
+	r.w = WriterData[T]{}
 }
