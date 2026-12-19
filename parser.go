@@ -62,8 +62,11 @@ type cacheLinePad [128]byte
 
 // slotState is what the parser tracks about each tag in the set.
 type slotState struct {
-	// How many are on the stack.
-	open uint32
+	// Where the last closing tag found by findClosing starts, or 0 if it hasn't found any.
+	closing uint32
+
+	// How many are on the stack, which is at most maxDepth.
+	open uint16
 
 	// Whether there are no more closing tags for this in the source.
 	noClosing bool

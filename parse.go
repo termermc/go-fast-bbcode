@@ -73,6 +73,12 @@ func (p *Parser) parseTag(textStart int, start int) (end int, ok bool) {
 	}
 	tag := span{uint32(start), uint32(end)}
 
+	container := p.set.containers[slot]
+	if container != textSlot && p.slots[container].open == 0 {
+		p.dropAttrs(firstAttr)
+		return 0, false
+	}
+
 	// Find the end of raw content first, as without one this isn't a tag.
 	raw := p.isRaw(slot, firstAttr)
 	var closing span
@@ -83,11 +89,6 @@ func (p *Parser) parseTag(textStart int, start int) (end int, ok bool) {
 		}
 	}
 
-	container := p.set.containers[slot]
-	if container != textSlot && p.slots[container].open == 0 {
-		p.dropAttrs(firstAttr)
-		return 0, false
-	}
 	p.addText(pending)
 	if container != textSlot {
 		// End the previous item, along with anything left open in it.
@@ -200,23 +201,30 @@ func (p *Parser) isRaw(slot uint16, firstAttr uint32) bool {
 	return !hasOption || !strings.EqualFold(option, "rich")
 }
 
-// findClosing finds the first closing tag for slot at or after src[pos].
+// findClosing finds the first closing tag for slot at or after src[pos]. Once it has found one, later calls for the same
+// slot must not have a lower pos.
 func (p *Parser) findClosing(slot uint16, pos int) (closing span, ok bool) {
-	// Searching again after a failure would make input like "[code][code]..." take quadratic time.
-	if p.slots[slot].noClosing {
+	// Searching again after a failure would make input like "[code][code]..." take quadratic time. So would searching
+	// again for a closing tag that wasn't used, as happens when tags are nested too deeply.
+	state := &p.slots[slot]
+	if state.noClosing {
 		return span{}, false
 	}
 	name := p.set.tags[slot].Name
+	if state.closing != 0 && int(state.closing) >= pos {
+		return span{state.closing, state.closing + uint32(len("[/]")+len(name))}, true
+	}
 	for {
 		i := strings.Index(p.src[pos:], "[/")
 		if i < 0 {
-			p.slots[slot].noClosing = true
+			state.noClosing = true
 			return span{}, false
 		}
 		start := pos + i
 		pos = start + 2
 		end := pos + len(name)
 		if end < len(p.src) && p.src[end] == ']' && strings.EqualFold(p.src[pos:end], name) {
+			state.closing = uint32(start)
 			return span{uint32(start), uint32(end + 1)}, true
 		}
 	}

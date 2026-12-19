@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 var basicSet = MustTagSet(Bold, Italic)
@@ -106,6 +107,57 @@ func TestParseDepth(t *testing.T) {
 }
 
 // Every example in the XenForo reference should parse without leftovers.
+// A raw tag that can't be opened must not search for its closing tag again and again.
+func TestParseUnusedClosing(t *testing.T) {
+	const count = 1 << 17
+	custom := MustTagSet().MustWith(Tag{Name: "box"}, Tag{Name: "item", Content: ContentRaw, ItemOf: "box"})
+	for _, test := range []struct {
+		name, src string
+		set       *TagSet
+	}{
+		{"too deep", tooDeep + strings.Repeat("[img][/x", count) + "[/img]", fullSet},
+		{"outside container", strings.Repeat("[item][/x", count) + "[/item]", custom},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			start := time.Now()
+			d := NewParser().Parse(test.src, test.set)
+			// This takes a few milliseconds, but took minutes when it was quadratic.
+			if took := time.Since(start); took > 5*time.Second {
+				t.Errorf("took %v", took)
+			}
+			for range d.All("img") {
+				t.Fatal("opened a tag nested too deeply")
+			}
+			for range d.All("item") {
+				t.Fatal("opened an item outside its container")
+			}
+		})
+	}
+}
+
+// A remembered closing tag must not be used once it has been passed, or before an earlier one.
+func TestParseRememberedClosing(t *testing.T) {
+	custom := MustTagSet().MustWith(Tag{Name: "box"}, Tag{Name: "item", Content: ContentRaw, ItemOf: "box"})
+	for _, test := range []struct {
+		src, tag string
+		set      *TagSet
+		want     []string
+	}{
+		{"[img]a[/img][img]b[/img][img]c", "img", fullSet, []string{"a", "b"}},
+		{tooDeep + "[img]a[/img][/b][img]b[/img]", "img", fullSet, []string{"b"}},
+		{tooDeep + "[img]a[/b][img]b[/img][img]c[/img]", "img", fullSet, []string{"b", "c"}},
+		{`[item="[box][item]a[/item]"]b[/item]`, "item", custom, []string{"a"}},
+	} {
+		var got []string
+		for n := range NewParser().Parse(test.src, test.set).All(test.tag) {
+			got = append(got, n.Content())
+		}
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%q has contents %q, want %q", test.src, got, test.want)
+		}
+	}
+}
+
 func TestXenForoExamples(t *testing.T) {
 	ref, err := os.ReadFile("xenforo-bbcode.md")
 	if err != nil {
@@ -262,12 +314,20 @@ func BenchmarkParseDense(b *testing.B) {
 	}
 }
 
+// tooDeep makes any tag after it nested too deeply.
+var tooDeep = strings.Repeat("[b]", maxDepth)
+
 // Hostile input. Throughput should stay similar as the size grows.
 func BenchmarkHostile(b *testing.B) {
 	for _, unit := range []string{"[", "[b=", `[b="`, `[b='"`, "[b a=", "[b a=1 ", "[b]", "[/b]", "[code]",
-		"[b][i][/b]", "[list][*]", "[/", "[b=x\n", "[b=\"[b='"} {
+		"[b][i][/b]", "[list][*]", "[/", "[b=x\n", "[b=\"[b='", tooDeep + "[img][/x"} {
 		for _, size := range []int{64 << 10, 1 << 20} {
-			src := strings.Repeat(unit, size/len(unit))
+			var src string
+			if repeated, ok := strings.CutPrefix(unit, tooDeep); ok {
+				src = tooDeep + strings.Repeat(repeated, size/len(repeated)) + "[/img]"
+			} else {
+				src = strings.Repeat(unit, size/len(unit))
+			}
 			b.Run(fmt.Sprintf("%q/%dK", unit, size>>10), func(b *testing.B) {
 				p := NewParser()
 				b.SetBytes(int64(len(src)))
