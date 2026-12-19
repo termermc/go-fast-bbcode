@@ -294,10 +294,12 @@ func (w *WriterData[T]) Node(n Node) {
 // that don't accept a tag, such as one with an invalid option.
 func (w *WriterData[T]) AsWritten(n Node) {
 	d := n.data()
-	w.Text(span{d.outer.start, d.inner.start}.of(w.doc.src))
-	if d.slot != textSlot {
-		w.Children(n)
+	if d.slot == textSlot {
+		w.Text(n.Content())
+		return
 	}
+	w.Text(span{d.outer.start, d.inner.start}.of(w.doc.src))
+	w.Children(n)
 	w.Text(span{d.inner.end, d.outer.end}.of(w.doc.src))
 }
 

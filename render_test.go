@@ -309,6 +309,24 @@ func TestAsWritten(t *testing.T) {
 	}
 }
 
+// Handlers never get text nodes, but can find them among a tag's children.
+func TestAsWrittenText(t *testing.T) {
+	h := func(w *WriterData[pageData], n Node) {
+		for c := range n.Children() {
+			w.AsWritten(c)
+		}
+	}
+	const src = "[b]1 < 2 [i]big[/i] world[/b]"
+	html := ConfigData[pageData]{Handlers: HTMLHandlersData[pageData]().With(Bold, h)}
+	if got, want := render(html, src, testData), "1 &lt; 2 [i]big[/i] world"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	plain := ConfigData[pageData]{Handlers: PlainTextHandlersData[pageData]().With(Bold, h)}
+	if got, want := render(plain, src, testData), "1 < 2 [i]big[/i] world"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 // Every byte value at every position, next to ordinary and special bytes.
 func TestEscape(t *testing.T) {
 	for length := range 5 {
