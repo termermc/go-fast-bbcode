@@ -541,11 +541,16 @@ func (w *WriterData[T]) flushBreaks() {
 	w.started = true
 }
 
-// htmlSpecial marks the bytes that can't be copied to HTML as they are, and plainSpecial those that can't be copied to
-// plain text.
 var (
-	htmlSpecial  = [256]bool{'&': true, '<': true, '>': true, '"': true, '\'': true, '\n': true, '\r': true}
+	// htmlSpecial marks the bytes that [WriterData.Text] can't copy to HTML as they are.
+	htmlSpecial = [256]bool{'&': true, '<': true, '>': true, '"': true, '\'': true, '\n': true, '\r': true}
+
+	// plainSpecial marks the bytes that [WriterData.Text] can't copy to plain text as they are.
 	plainSpecial = [256]bool{'\n': true, '\r': true}
+
+	// entitySpecial marks the bytes that must be escaped in HTML. Unlike htmlSpecial, it leaves out line breaks, so that
+	// appendEscaped doesn't stop at each one only to copy it unchanged.
+	entitySpecial = [256]bool{'&': true, '<': true, '>': true, '"': true, '\'': true}
 )
 
 func (w *WriterData[T]) escape(s string) {
@@ -559,7 +564,7 @@ func (w *WriterData[T]) escape(s string) {
 func appendEscaped(dst []byte, s string) []byte {
 	start := 0
 	for i := range len(s) {
-		if !htmlSpecial[s[i]] {
+		if !entitySpecial[s[i]] {
 			continue
 		}
 		dst = append(dst, s[start:i]...)
