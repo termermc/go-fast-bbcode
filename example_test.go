@@ -19,6 +19,11 @@ func renderMention(w *bbcode.WriterData[PageData], n bbcode.Node) {
 		w.AsWritten(n)
 		return
 	}
+	if w.IsInsideCategory(bbcode.CategoryLink) {
+		// Links can't be inside each other.
+		w.Text("@" + name)
+		return
+	}
 	w.Raw(`<a href="/users/`)
 	w.Attr(id)
 	w.Raw(`">@`)
@@ -29,7 +34,7 @@ func renderMention(w *bbcode.WriterData[PageData], n bbcode.Node) {
 var (
 	postTags = bbcode.MustTagSet(bbcode.AllTagNames()...).
 			MustWithout(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery).
-			MustWith(bbcode.Tag{Name: "mention"})
+			MustWith(bbcode.Tag{Name: "mention", Category: bbcode.CategoryLink})
 
 	// Comments have fewer features than posts.
 	commentTags = postTags.MustWithout(bbcode.Image, bbcode.Heading)
