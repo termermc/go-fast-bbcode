@@ -7,105 +7,107 @@ import (
 	"strings"
 )
 
-// Names of the built-in tags.
-// They are ordinary strings; these constants only guard against typos, and custom tags are identified by name in the
-// same way.
-const (
-	// Text is plain text, not a tag.
-	Text = ""
+// Text is what [Node.Tag] returns for plain text, which is not a tag.
+const Text = ""
 
+// The tags that this package defines. They are ordinary [Tag] values, no different from ones you define yourself. Treat
+// them as constants. To change one, modify a copy:
+//
+//	rawQuote := bbcode.Quote
+//	rawQuote.Content = bbcode.ContentRaw
+var (
 	// Bold is the BBCode [b] tag.
-	Bold = "b"
+	Bold = Tag{Name: "b"}
 
 	// Italic is the BBCode [i] tag.
-	Italic = "i"
+	Italic = Tag{Name: "i"}
 
 	// Underline is the BBCode [u] tag.
-	Underline = "u"
+	Underline = Tag{Name: "u"}
 
 	// Strike is the BBCode [s] tag.
-	Strike = "s"
+	Strike = Tag{Name: "s"}
 
 	// Color is the BBCode [color=red] tag.
-	Color = "color"
+	Color = Tag{Name: "color"}
 
 	// Font is the BBCode [font=name] tag.
-	Font = "font"
+	Font = Tag{Name: "font"}
 
 	// Size is the BBCode [size=1] tag.
-	Size = "size"
+	Size = Tag{Name: "size"}
 
 	// URL is the BBCode [url]target[/url] or [url=target] tag.
-	URL = "url"
+	URL = Tag{Name: "url", Content: ContentRawWithoutOption, Category: CategoryLink}
 
 	// Email is the BBCode [email]address[/email] or [email=address] tag.
-	Email = "email"
+	Email = Tag{Name: "email", Content: ContentRawWithoutOption, Category: CategoryLink}
 
 	// User is the BBCode [user=id]name[/user] tag.
-	User = "user"
+	User = Tag{Name: "user", Content: ContentRaw}
 
 	// Image is the BBCode [img]url[/img] tag.
-	Image = "img"
+	Image = Tag{Name: "img", Content: ContentRaw}
 
 	// Media is the BBCode [media=site]id[/media] tag.
-	Media = "media"
+	Media = Tag{Name: "media", Content: ContentRaw}
 
 	// List is the BBCode [list] or [list=1] tag.
-	List = "list"
+	List = Tag{Name: "list"}
 
 	// ListItem is the BBCode [*] tag.
-	ListItem = "*"
+	ListItem = Tag{Name: "*", ItemOf: List.Name}
 
 	// Left is the BBCode [left] tag.
-	Left = "left"
+	Left = Tag{Name: "left"}
 
 	// Center is the BBCode [center] tag.
-	Center = "center"
+	Center = Tag{Name: "center"}
 
 	// Right is the BBCode [right] tag.
-	Right = "right"
+	Right = Tag{Name: "right"}
 
 	// Quote is the BBCode [quote] or [quote=source] tag.
-	Quote = "quote"
+	Quote = Tag{Name: "quote"}
 
 	// Spoiler is the BBCode [spoiler] or [spoiler=title] tag.
-	Spoiler = "spoiler"
+	Spoiler = Tag{Name: "spoiler"}
 
 	// InlineSpoiler is the BBCode [ispoiler] tag.
-	InlineSpoiler = "ispoiler"
+	InlineSpoiler = Tag{Name: "ispoiler", Category: CategoryClickable}
 
 	// Code is the BBCode [code] or [code=language] tag.
-	Code = "code"
+	Code = Tag{Name: "code", Content: ContentRawUnlessRich}
 
 	// InlineCode is the BBCode [icode] tag.
-	InlineCode = "icode"
+	InlineCode = Tag{Name: "icode", Content: ContentRawUnlessRich}
 
 	// Indent is the BBCode [indent] or [indent=2] tag.
-	Indent = "indent"
+	Indent = Tag{Name: "indent"}
 
 	// Table is the BBCode [table] tag.
-	Table = "table"
+	Table = Tag{Name: "table"}
 
 	// TableRow is the BBCode [tr] tag.
-	TableRow = "tr"
+	TableRow = Tag{Name: "tr"}
 
 	// TableHeader is the BBCode [th] tag.
-	TableHeader = "th"
+	TableHeader = Tag{Name: "th"}
 
 	// TableCell is the BBCode [td] tag.
-	TableCell = "td"
+	TableCell = Tag{Name: "td"}
 
 	// Heading is the BBCode [heading=1] tag.
-	Heading = "heading"
+	Heading = Tag{Name: "heading", Category: CategoryHeading}
 
 	// Plain is the BBCode [plain] tag.
-	Plain = "plain"
+	Plain = Tag{Name: "plain", Content: ContentRaw}
 
 	// Attach is the BBCode [attach]id[/attach] or [attach=full] tag.
-	Attach = "attach"
+	Attach = Tag{Name: "attach", Content: ContentRaw}
 
 	// Gallery is the BBCode [gallery=media, id] tag.
-	Gallery = "gallery"
+	Gallery = Tag{Name: "gallery"}
 )
 
 // ContentMode controls whether BBCode inside a tag is parsed.
@@ -170,53 +172,47 @@ type Tag struct {
 	Category TagCategory
 }
 
-var builtins = []Tag{
-	{Name: Bold},
-	{Name: Italic},
-	{Name: Underline},
-	{Name: Strike},
-	{Name: Color},
-	{Name: Font},
-	{Name: Size},
-	{Name: URL, Content: ContentRawWithoutOption, Category: CategoryLink},
-	{Name: Email, Content: ContentRawWithoutOption, Category: CategoryLink},
-	{Name: User, Content: ContentRaw},
-	{Name: Image, Content: ContentRaw},
-	{Name: Media, Content: ContentRaw},
-	{Name: List},
-	{Name: ListItem, ItemOf: List},
-	{Name: Left},
-	{Name: Center},
-	{Name: Right},
-	{Name: Quote},
-	{Name: Spoiler},
-	{Name: InlineSpoiler, Category: CategoryClickable},
-	{Name: Code, Content: ContentRawUnlessRich},
-	{Name: InlineCode, Content: ContentRawUnlessRich},
-	{Name: Indent},
-	{Name: Table},
-	{Name: TableRow},
-	{Name: TableHeader},
-	{Name: TableCell},
-	{Name: Heading, Category: CategoryHeading},
-	{Name: Plain, Content: ContentRaw},
-	{Name: Attach, Content: ContentRaw},
-	{Name: Gallery},
-}
-
-// AllTagNames returns the names of every built-in tag, for use with [NewTagSet]. The slice is a new copy that the
-// caller may modify, such as to leave some tags out.
+// AllTags returns every tag that this package defines, for use with [NewTagSet]. The slice is a new copy that the
+// caller may modify.
 //
 // Since this function allocates a new slice, it is recommended to call this once for your program if you need it,
 // storing it as a top-level variable.
 //
 // IMPORTANT: Later versions may add tags, so where only certain tags should be allowed, list them explicitly instead.
-func AllTagNames() []string {
-	names := make([]string, len(builtins))
-	for i, t := range builtins {
-		names[i] = t.Name
+func AllTags() []Tag {
+	return []Tag{
+		Bold,
+		Italic,
+		Underline,
+		Strike,
+		Color,
+		Font,
+		Size,
+		URL,
+		Email,
+		User,
+		Image,
+		Media,
+		List,
+		ListItem,
+		Left,
+		Center,
+		Right,
+		Quote,
+		Spoiler,
+		InlineSpoiler,
+		Code,
+		InlineCode,
+		Indent,
+		Table,
+		TableRow,
+		TableHeader,
+		TableCell,
+		Heading,
+		Plain,
+		Attach,
+		Gallery,
 	}
-	return names
 }
 
 const maxTagName = 32
@@ -273,85 +269,9 @@ type packedEntry struct {
 
 const textSlot = 0
 
-// NewTagSet returns a set of built-in tags. It returns an error if a name is repeated or is not a built-in tag, or if
-// an item's container is missing, such as [ListItem] without [List]. Use [TagSet.With] to add custom tags.
-func NewTagSet(names ...string) (*TagSet, error) {
-	tags := make([]Tag, len(names))
-	for i, name := range names {
-		b := slices.IndexFunc(builtins, func(t Tag) bool {
-			return t.Name == strings.ToLower(name)
-		})
-		if b < 0 {
-			return nil, fmt.Errorf("bbcode: %q is not a built-in tag", name)
-		}
-		tags[i] = builtins[b]
-	}
-	return buildTagSet(tags)
-}
-
-// MustTagSet is like [NewTagSet], but panics if there is an error. It is meant for sets that are fixed at compile time,
-// such as those in package-level variables.
-func MustTagSet(names ...string) *TagSet {
-	return mustSet(NewTagSet(names...))
-}
-
-// With returns a new set containing the tags in s plus the given custom tags.
-// s is not modified. A custom tag may use a built-in tag's name if s does not already include that tag.
-// It then gets nothing from the built-in tag, including its Category.
-func (s *TagSet) With(custom ...Tag) (*TagSet, error) {
-	return buildTagSet(slices.Concat(s.tags[1:], custom))
-}
-
-// MustWith is like [TagSet.With], but panics if there is an error. It is meant for sets that are fixed at compile time,
-// such as those in package-level variables.
-func (s *TagSet) MustWith(custom ...Tag) *TagSet {
-	return mustSet(s.With(custom...))
-}
-
-// Without returns a new set containing the tags in s except the given ones. It also leaves out any items of those tags,
-// such as [ListItem] if [List] is removed. It returns an error if a tag is not in s. s is not modified.
-//
-// The tags used in tables are not items, so to disallow tables, remove [Table], [TableRow], [TableHeader] and
-// [TableCell].
-func (s *TagSet) Without(names ...string) (*TagSet, error) {
-	removed := make(map[string]bool, len(names))
-	for _, name := range names {
-		slot, ok := s.lookup(name)
-		if !ok {
-			return nil, fmt.Errorf("bbcode: tag %q is not in the set", name)
-		}
-		removed[s.tags[slot].Name] = true
-	}
-
-	// An item may itself have items, so repeat until there is nothing more to remove.
-	tags := slices.Clone(s.tags[1:])
-	for before := -1; before != len(tags); {
-		before = len(tags)
-		tags = slices.DeleteFunc(tags, func(t Tag) bool {
-			if removed[t.ItemOf] {
-				removed[t.Name] = true
-			}
-			return removed[t.Name]
-		})
-	}
-
-	return buildTagSet(tags)
-}
-
-// MustWithout is like [TagSet.Without], but panics if there is an error. It is meant for sets that are fixed at compile
-// time, such as those in package-level variables.
-func (s *TagSet) MustWithout(names ...string) *TagSet {
-	return mustSet(s.Without(names...))
-}
-
-func mustSet(set *TagSet, err error) *TagSet {
-	if err != nil {
-		panic(err)
-	}
-	return set
-}
-
-func buildTagSet(tags []Tag) (*TagSet, error) {
+// NewTagSet returns a set of the given tags. It returns an error if a tag is invalid, if two have the same name, or if
+// an item's container is missing, such as [ListItem] without [List].
+func NewTagSet(tags ...Tag) (*TagSet, error) {
 	if len(tags) > math.MaxUint16 {
 		return nil, fmt.Errorf("bbcode: too many tags (%d)", len(tags))
 	}
@@ -390,6 +310,68 @@ func buildTagSet(tags []Tag) (*TagSet, error) {
 	}
 	s.buildPacked()
 	return s, nil
+}
+
+// MustTagSet is like [NewTagSet], but panics if there is an error. It is meant for sets that are fixed at compile time,
+// such as those in package-level variables.
+func MustTagSet(tags ...Tag) *TagSet {
+	return mustSet(NewTagSet(tags...))
+}
+
+// With returns a new set containing the tags in s plus the given ones. It returns an error in the same cases as
+// [NewTagSet]. To replace a tag, remove it using [TagSet.Without] first. s is not modified.
+func (s *TagSet) With(tags ...Tag) (*TagSet, error) {
+	return NewTagSet(slices.Concat(s.tags[1:], tags)...)
+}
+
+// MustWith is like [TagSet.With], but panics if there is an error. It is meant for sets that are fixed at compile time,
+// such as those in package-level variables.
+func (s *TagSet) MustWith(tags ...Tag) *TagSet {
+	return mustSet(s.With(tags...))
+}
+
+// Without returns a new set containing the tags in s except the given ones, which are matched by name only. It also
+// leaves out any items of those tags, such as [ListItem] if [List] is removed. It returns an error if a tag is not in
+// s. s is not modified.
+//
+// The tags used in tables are not items, so to disallow tables, remove [Table], [TableRow], [TableHeader] and
+// [TableCell].
+func (s *TagSet) Without(tags ...Tag) (*TagSet, error) {
+	removed := make(map[string]bool, len(tags))
+	for _, t := range tags {
+		slot, ok := s.lookup(t.Name)
+		if !ok {
+			return nil, fmt.Errorf("bbcode: tag %q is not in the set", t.Name)
+		}
+		removed[s.tags[slot].Name] = true
+	}
+
+	// An item may itself have items, so repeat until there is nothing more to remove.
+	kept := slices.Clone(s.tags[1:])
+	for before := -1; before != len(kept); {
+		before = len(kept)
+		kept = slices.DeleteFunc(kept, func(t Tag) bool {
+			if removed[t.ItemOf] {
+				removed[t.Name] = true
+			}
+			return removed[t.Name]
+		})
+	}
+
+	return NewTagSet(kept...)
+}
+
+// MustWithout is like [TagSet.Without], but panics if there is an error. It is meant for sets that are fixed at compile
+// time, such as those in package-level variables.
+func (s *TagSet) MustWithout(tags ...Tag) *TagSet {
+	return mustSet(s.Without(tags...))
+}
+
+func mustSet(set *TagSet, err error) *TagSet {
+	if err != nil {
+		panic(err)
+	}
+	return set
 }
 
 func (s *TagSet) buildPacked() {

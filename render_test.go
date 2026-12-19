@@ -161,15 +161,14 @@ func TestHTML(t *testing.T) {
 }
 
 func TestCustomCategories(t *testing.T) {
-	tags := fullSet.MustWith(
-		Tag{Name: "link", Category: CategoryLink},
-		Tag{Name: "button", Category: CategoryClickable},
-		Tag{Name: "title", Category: CategoryHeading},
-	)
+	link := Tag{Name: "link", Category: CategoryLink}
+	button := Tag{Name: "button", Category: CategoryClickable}
+	title := Tag{Name: "title", Category: CategoryHeading}
+	tags := fullSet.MustWith(link, button, title)
 	r := NewRenderer(Config{Handlers: HTMLHandlers().
-		With("link", LinkHandler(nil)).
-		With("button", Wrap("<button>", "</button>")).
-		With("title", WrapBlock("<h1>", "</h1>"))})
+		With(link, LinkHandler(nil)).
+		With(button, Wrap("<button>", "</button>")).
+		With(title, WrapBlock("<h1>", "</h1>"))})
 	const open = `<a href="http://a.b" rel="nofollow ugc">`
 	for _, tt := range []struct{ src, want string }{
 		{"[link=http://a.b]x[url=http://c.d]y[/url][/link]", open + "xy</a>"},
@@ -269,7 +268,7 @@ func TestHandlers(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := HTMLHandlersData[pageData]()
-	h := base.With("DICE", WrapData[pageData]("<dice>", "</dice>")).With(Bold, nil)
+	h := base.With(Tag{Name: "DICE"}, WrapData[pageData]("<dice>", "</dice>")).With(Bold, nil)
 	doc := NewParser().Parse("[dice]6[/dice][b]x[/b]", set)
 	r := NewRendererData(ConfigData[pageData]{Handlers: h})
 	if got, want := string(r.Append([]byte("> "), doc, testData)), "> <dice>6</dice>x"; got != want {
@@ -280,7 +279,7 @@ func TestHandlers(t *testing.T) {
 	if got, want := string(r.Append(nil, doc, testData)), "<em>x</em>"; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
-	if _, ok := base.byName["dice"]; ok || base.byName[Bold] == nil {
+	if _, ok := base.byName["dice"]; ok || base.byName[Bold.Name] == nil {
 		t.Error("With modified the original handlers")
 	}
 }
@@ -543,18 +542,22 @@ func BenchmarkPage(b *testing.B) {
 }
 
 func TestUnhandled(t *testing.T) {
-	tags := MustTagSet(Bold, Plain, User).MustWith(Tag{Name: "mention"}, Tag{Name: "dice"})
-	typo := HTMLHandlersData[pageData]().With(User, renderUser).With("mentoin", renderUser).With("DICE", nil)
+	mention := Tag{Name: "mention"}
+	tags := MustTagSet(Bold, Plain, User, mention, Tag{Name: "dice"})
+	typo := HTMLHandlersData[pageData]().
+		With(User, renderUser).
+		With(Tag{Name: "mentoin"}, renderUser).
+		With(Tag{Name: "DICE"}, nil)
 	if got, want := typo.Unhandled(tags), []string{"mention"}; !slices.Equal(got, want) {
 		t.Errorf("with a typo: got %q, want %q", got, want)
 	}
-	if got := typo.With("mention", renderUser).Unhandled(tags); len(got) > 0 {
+	if got := typo.With(mention, renderUser).Unhandled(tags); len(got) > 0 {
 		t.Errorf("with all handled: got %q", got)
 	}
 
 	// A new built-in tag needs either a handler or a decision not to have one.
 	got := HTMLHandlersData[pageData]().Unhandled(fullSet)
-	if want := []string{Attach, Gallery, Media, User}; !slices.Equal(got, want) {
+	if want := []string{Attach.Name, Gallery.Name, Media.Name, User.Name}; !slices.Equal(got, want) {
 		t.Errorf("HTMLHandlers: got %q, want %q", got, want)
 	}
 	if got := PlainTextHandlersData[pageData]().Unhandled(fullSet); len(got) > 0 {
@@ -564,12 +567,12 @@ func TestUnhandled(t *testing.T) {
 
 func TestMustHandle(t *testing.T) {
 	user := MustTagSet(Bold, User)
-	custom := MustTagSet(User).MustWith(Tag{Name: "dice"})
+	custom := MustTagSet(User, Tag{Name: "dice"})
 	h := HTMLHandlersData[pageData]()
 
 	// Checking against nothing, or against sets that are all handled, returns working handlers.
 	h.MustHandle()
-	handled := h.With(User, renderUser).With("dice", nil).MustHandle(user, custom)
+	handled := h.With(User, renderUser).With(Tag{Name: "dice"}, nil).MustHandle(user, custom)
 	const want = "<strong>x</strong>"
 	if got := render(ConfigData[pageData]{Handlers: handled}, "[b]x[/b]", testData); got != want {
 		t.Errorf("got %s, want %s", got, want)
@@ -603,7 +606,7 @@ func TestEmptyHandlers(t *testing.T) {
 		if got := render(ConfigData[pageData]{Handlers: withBold}, src, testData); got != tt.stars {
 			t.Errorf("%s with bold: got %q, want %q", tt.name, got, tt.stars)
 		}
-		if got, want := tt.handlers.Unhandled(basicSet), []string{Bold, Italic}; !slices.Equal(got, want) {
+		if got, want := tt.handlers.Unhandled(basicSet), []string{Bold.Name, Italic.Name}; !slices.Equal(got, want) {
 			t.Errorf("%s: Unhandled() = %q, want %q", tt.name, got, want)
 		}
 	}
@@ -611,26 +614,25 @@ func TestEmptyHandlers(t *testing.T) {
 
 // TestWithoutData covers the versions of everything for handlers that don't need any data.
 func TestWithoutData(t *testing.T) {
-	tags := MustTagSet(Bold, Italic, URL, Quote).MustWith(
-		Tag{Name: "pic", Content: ContentRaw},
-		Tag{Name: "link"},
-		Tag{Name: "box"},
-		Tag{Name: "shout"},
-	)
+	pic := Tag{Name: "pic", Content: ContentRaw}
+	link := Tag{Name: "link"}
+	box := Tag{Name: "box"}
+	shout := Tag{Name: "shout"}
+	tags := MustTagSet(Bold, Italic, URL, Quote, pic, link, box, shout)
 	toCDN := func(_ *Writer, u ParsedURL) (string, bool) {
 		return "https://cdn.example/?" + u.Host, true
 	}
-	shout := func(w *Writer, n Node) {
+	renderShout := func(w *Writer, n Node) {
 		w.Raw("<b>")
 		w.Children(n)
 		w.Raw("!</b>")
 	}
 	html := HTMLHandlers().
 		With(Bold, Wrap("<b>", "</b>")).
-		With("box", WrapBlock("<div>", "</div>")).
-		With("pic", ImageHandler(nil)).
-		With("link", LinkHandler(toCDN)).
-		With("shout", shout).
+		With(box, WrapBlock("<div>", "</div>")).
+		With(pic, ImageHandler(nil)).
+		With(link, LinkHandler(toCDN)).
+		With(shout, renderShout).
 		With(Quote, Omit).
 		MustHandle(tags)
 	const src = "[b]a[/b][quote]q[/quote][box]b[/box][pic]https://x.y/z[/pic][link=example.com]c[/link][shout]d[/shout]"

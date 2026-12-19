@@ -37,35 +37,35 @@ func HTMLHandlers() Handlers {
 // HTMLHandlersData is like [HTMLHandlers], for use with handlers that use the caller's own data.
 func HTMLHandlersData[T any]() HandlersData[T] {
 	return HandlersData[T]{byName: map[string]HandlerData[T]{
-		Bold:          WrapData[T]("<strong>", "</strong>"),
-		Italic:        WrapData[T]("<em>", "</em>"),
-		Underline:     WrapData[T]("<u>", "</u>"),
-		Strike:        WrapData[T]("<s>", "</s>"),
-		Color:         htmlColor[T],
-		Font:          htmlFont[T],
-		Size:          htmlSize[T],
-		URL:           LinkHandlerData[T](nil),
-		Email:         htmlEmail[T],
-		Image:         ImageHandlerData[T](nil),
-		List:          htmlList[T],
-		ListItem:      WrapBlockData[T]("<li>", "</li>"),
-		Left:          WrapBlockData[T](`<div style="text-align:left">`, "</div>"),
-		Center:        WrapBlockData[T](`<div style="text-align:center">`, "</div>"),
-		Right:         WrapBlockData[T](`<div style="text-align:right">`, "</div>"),
-		Quote:         htmlQuote[T],
-		Spoiler:       htmlSpoiler[T],
-		InlineSpoiler: htmlInlineSpoiler[T],
-		Code:          htmlCode[T],
-		InlineCode:    WrapData[T]("<code>", "</code>"),
-		Indent:        htmlIndent[T],
-		Table:         htmlTable[T],
-		TableRow:      htmlTableRow[T],
-		TableHeader:   htmlTableCell[T]("<th>", "</th>"),
-		TableCell:     htmlTableCell[T]("<td>", "</td>"),
-		Heading:       htmlHeading[T],
+		Bold.Name:          WrapData[T]("<strong>", "</strong>"),
+		Italic.Name:        WrapData[T]("<em>", "</em>"),
+		Underline.Name:     WrapData[T]("<u>", "</u>"),
+		Strike.Name:        WrapData[T]("<s>", "</s>"),
+		Color.Name:         htmlColor[T],
+		Font.Name:          htmlFont[T],
+		Size.Name:          htmlSize[T],
+		URL.Name:           LinkHandlerData[T](nil),
+		Email.Name:         htmlEmail[T],
+		Image.Name:         ImageHandlerData[T](nil),
+		List.Name:          htmlList[T],
+		ListItem.Name:      WrapBlockData[T]("<li>", "</li>"),
+		Left.Name:          WrapBlockData[T](`<div style="text-align:left">`, "</div>"),
+		Center.Name:        WrapBlockData[T](`<div style="text-align:center">`, "</div>"),
+		Right.Name:         WrapBlockData[T](`<div style="text-align:right">`, "</div>"),
+		Quote.Name:         htmlQuote[T],
+		Spoiler.Name:       htmlSpoiler[T],
+		InlineSpoiler.Name: htmlInlineSpoiler[T],
+		Code.Name:          htmlCode[T],
+		InlineCode.Name:    WrapData[T]("<code>", "</code>"),
+		Indent.Name:        htmlIndent[T],
+		Table.Name:         htmlTable[T],
+		TableRow.Name:      htmlTableRow[T],
+		TableHeader.Name:   htmlTableCell[T]("<th>", "</th>"),
+		TableCell.Name:     htmlTableCell[T]("<td>", "</td>"),
+		Heading.Name:       htmlHeading[T],
 
 		// Shows its contents.
-		Plain: nil,
+		Plain.Name: nil,
 	}}
 }
 
@@ -355,7 +355,7 @@ func htmlSpoiler[T any](w *WriterData[T], n Node) {
 }
 
 func htmlInlineSpoiler[T any](w *WriterData[T], n Node) {
-	if w.IsInside(InlineSpoiler) {
+	if w.IsInside(InlineSpoiler.Name) {
 		// Already hidden by the outer one.
 		w.Children(n)
 		return
@@ -406,20 +406,20 @@ func htmlIndent[T any](w *WriterData[T], n Node) {
 // a table just show their contents.
 
 func htmlTable[T any](w *WriterData[T], n Node) {
-	writeOnly(w, n, "<table>", "</table>", TableRow, TableRow)
+	writeOnly(w, n, "<table>", "</table>", TableRow.Name, TableRow.Name)
 }
 
 func htmlTableRow[T any](w *WriterData[T], n Node) {
-	if w.Parent(0) != Table {
+	if w.Parent(0) != Table.Name {
 		w.Children(n)
 		return
 	}
-	writeOnly(w, n, "<tr>", "</tr>", TableHeader, TableCell)
+	writeOnly(w, n, "<tr>", "</tr>", TableHeader.Name, TableCell.Name)
 }
 
 func htmlTableCell[T any](open, close string) HandlerData[T] {
 	return func(w *WriterData[T], n Node) {
-		if w.Parent(0) != TableRow || w.Parent(1) != Table {
+		if w.Parent(0) != TableRow.Name || w.Parent(1) != Table.Name {
 			w.Children(n)
 			return
 		}

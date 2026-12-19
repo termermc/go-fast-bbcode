@@ -113,7 +113,7 @@ func TestReleaseOnceConcurrently(t *testing.T) {
 
 func TestReleaseAfterPanic(t *testing.T) {
 	renderers := NewRendererPoolData(ConfigData[pageData]{
-		Handlers: postHTML.With("i", func(*WriterData[pageData], Node) {
+		Handlers: postHTML.With(Italic, func(*WriterData[pageData], Node) {
 			panic("oops")
 		}),
 	})

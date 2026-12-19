@@ -16,7 +16,7 @@ import (
 const maxSource = 64 << 10
 
 // These are shared by every request. The pools lease each one its own parser and renderers.
-var tags = bbcode.MustTagSet(bbcode.AllTagNames()...).
+var tags = bbcode.MustTagSet(bbcode.AllTags()...).
 	// These need handlers that know about the site's users and media.
 	MustWithout(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery)
 

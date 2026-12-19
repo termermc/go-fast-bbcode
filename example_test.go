@@ -32,16 +32,18 @@ func renderMention(w *bbcode.WriterData[PageData], n bbcode.Node) {
 }
 
 var (
-	postTags = bbcode.MustTagSet(bbcode.AllTagNames()...).
+	mention = bbcode.Tag{Name: "mention", Category: bbcode.CategoryLink}
+
+	postTags = bbcode.MustTagSet(bbcode.AllTags()...).
 			MustWithout(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery).
-			MustWith(bbcode.Tag{Name: "mention", Category: bbcode.CategoryLink})
+			MustWith(mention)
 
 	// Comments have fewer features than posts.
 	commentTags = postTags.MustWithout(bbcode.Image, bbcode.Heading)
 
 	// MustHandle makes sure that no tag was forgotten.
 	handlers = bbcode.HTMLHandlersData[PageData]().
-			With("mention", renderMention).
+			With(mention, renderMention).
 			MustHandle(postTags, commentTags)
 
 	html = bbcode.NewRendererPoolData(bbcode.ConfigData[PageData]{Handlers: handlers})
@@ -57,7 +59,7 @@ func Example() {
 	// <strong>Hello</strong>, <a href="https://example.com" rel="nofollow ugc">world</a>!
 }
 
-// Custom tags can be added to the built-in ones, and unwanted ones removed. Their handlers can use your own data.
+// Sets can have your own tags added, and unwanted ones removed. Their handlers can use your own data.
 func Example_customData() {
 	data := PageData{Users: map[string]string{"42": "alice"}}
 	const src = "[heading=1]Hi[/heading][mention=42]x[/mention] and [mention=7]y[/mention]"
@@ -72,7 +74,7 @@ func Example_customData() {
 
 // Every tag should have a handler, even if it's nil.
 func ExampleHandlersData_Unhandled() {
-	typo := bbcode.HTMLHandlersData[PageData]().With("mentoin", renderMention)
+	typo := bbcode.HTMLHandlersData[PageData]().With(bbcode.Tag{Name: "mentoin"}, renderMention)
 
 	fmt.Println(typo.Unhandled(postTags))
 	fmt.Println(handlers.Unhandled(postTags))

@@ -33,26 +33,26 @@ func PlainTextHandlersData[T any]() HandlersData[T] {
 	h := HandlersData[T]{
 		plain: true,
 		byName: map[string]HandlerData[T]{
-			Image:         Omit[T],
-			Media:         Omit[T],
-			Attach:        Omit[T],
-			Gallery:       Omit[T],
-			InlineSpoiler: textSpoiler[T],
-			Spoiler: func(w *WriterData[T], n Node) {
+			Image.Name:         Omit[T],
+			Media.Name:         Omit[T],
+			Attach.Name:        Omit[T],
+			Gallery.Name:       Omit[T],
+			InlineSpoiler.Name: textSpoiler[T],
+			Spoiler.Name: func(w *WriterData[T], n Node) {
 				w.Edge()
 				textSpoiler(w, n)
 				w.Edge()
 			},
 		},
 	}
-	for _, tag := range []string{List, ListItem, Left, Center, Right, Quote, Code, Indent,
+	for _, tag := range []Tag{List, ListItem, Left, Center, Right, Quote, Code, Indent,
 		Table, TableRow, TableHeader, TableCell, Heading} {
-		h.byName[tag] = textBlock[T]
+		h.byName[tag.Name] = textBlock[T]
 	}
 	// These show their contents. They are listed so that Handlers.Unhandled doesn't report them.
-	for _, tag := range []string{Bold, Italic, Underline, Strike, Color, Font, Size, URL, Email, User, InlineCode,
+	for _, tag := range []Tag{Bold, Italic, Underline, Strike, Color, Font, Size, URL, Email, User, InlineCode,
 		Plain} {
-		h.byName[tag] = nil
+		h.byName[tag.Name] = nil
 	}
 	return h
 }

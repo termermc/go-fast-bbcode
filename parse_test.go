@@ -98,7 +98,7 @@ func TestParseDepth(t *testing.T) {
 	src := strings.Repeat("[b]", maxDepth+50) + "x" + strings.Repeat("[/b]", maxDepth+50)
 	d := NewParser().Parse(src, fullSet)
 	checkDoc(t, d)
-	if n := len(slices.Collect(d.All(Bold))); n != maxDepth {
+	if n := len(slices.Collect(d.All(Bold.Name))); n != maxDepth {
 		t.Errorf("%d nested tags, want %d", n, maxDepth)
 	}
 	// An item too deep to open, after its predecessors were closed.
@@ -110,7 +110,7 @@ func TestParseDepth(t *testing.T) {
 // A raw tag that can't be opened must not search for its closing tag again and again.
 func TestParseUnusedClosing(t *testing.T) {
 	const count = 1 << 17
-	custom := MustTagSet().MustWith(Tag{Name: "box"}, Tag{Name: "item", Content: ContentRaw, ItemOf: "box"})
+	custom := MustTagSet(Tag{Name: "box"}, Tag{Name: "item", Content: ContentRaw, ItemOf: "box"})
 	for _, test := range []struct {
 		name, src string
 		set       *TagSet
@@ -137,7 +137,7 @@ func TestParseUnusedClosing(t *testing.T) {
 
 // A remembered closing tag must not be used once it has been passed, or before an earlier one.
 func TestParseRememberedClosing(t *testing.T) {
-	custom := MustTagSet().MustWith(Tag{Name: "box"}, Tag{Name: "item", Content: ContentRaw, ItemOf: "box"})
+	custom := MustTagSet(Tag{Name: "box"}, Tag{Name: "item", Content: ContentRaw, ItemOf: "box"})
 	for _, test := range []struct {
 		src, tag string
 		set      *TagSet

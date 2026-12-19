@@ -37,12 +37,12 @@ type HandlersData[T any] struct {
 }
 
 // With returns a copy of h using the given handler for a tag, replacing any existing one. A nil handler makes the tag
-// just show its contents. With panics if tag isn't a valid tag name.
-func (h HandlersData[T]) With(tag string, handler HandlerData[T]) HandlersData[T] {
+// just show its contents. Tags are matched by name only. With panics if the tag's name isn't valid.
+func (h HandlersData[T]) With(tag Tag, handler HandlerData[T]) HandlersData[T] {
 	var buf [maxTagName]byte
-	name, ok := foldName(&buf, tag)
+	name, ok := foldName(&buf, tag.Name)
 	if !ok {
-		panic("bbcode: invalid tag name " + tag)
+		panic(fmt.Sprintf("bbcode: invalid tag name %q", tag.Name))
 	}
 	byName := make(map[string]HandlerData[T], len(h.byName)+1)
 	maps.Copy(byName, h.byName)

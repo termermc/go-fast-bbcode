@@ -27,7 +27,7 @@ Choose your tags and handlers once, as package-level variables, and render with 
 ```go
 import "pkg.termer.net/fast-bbcode"
 
-var tags = bbcode.MustTagSet(bbcode.AllTagNames()...)
+var tags = bbcode.MustTagSet(bbcode.AllTags()...)
 var html = bbcode.NewRendererPool(bbcode.Config{
 	Handlers: bbcode.HTMLHandlers(),
 })
@@ -63,7 +63,7 @@ A `TagSet` is the list of tags that are recognized. Anything else in square brac
 Start from every built-in tag and remove the ones you don't want:
 
 ```go
-var postTags = bbcode.MustTagSet(bbcode.AllTagNames()...).
+var postTags = bbcode.MustTagSet(bbcode.AllTags()...).
 	MustWithout(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery)
 ```
 
@@ -83,16 +83,37 @@ var commentTags = postTags.
 
 ### Adding your own tags
 
-Add custom tags with `MustWith`:
+A tag is a `Tag` value. The built-in ones, such as `bbcode.Bold`, are no different from your own, so you can use them
+together:
 
 ```go
-var postTags = bbcode.MustTagSet(bbcode.AllTagNames()...).
-	MustWith(
-		bbcode.Tag{Name: "mention", Category: bbcode.CategoryLink},
+var (
+	mentionTag = bbcode.Tag{Name: "mention", Category: bbcode.CategoryLink}
 
-		// The content of a `[youtube]` is a video ID, not BBCode, so its content should be passed to the renderer raw.
-		bbcode.Tag{Name: "youtube", Content: bbcode.ContentRaw},
-	)
+	// The content of a `[youtube]` is a video ID, not BBCode, so its content should be passed to the renderer raw.
+	youtubeTag = bbcode.Tag{Name: "youtube", Content: bbcode.ContentRaw}
+)
+
+var chatTags = bbcode.MustTagSet(bbcode.Bold, bbcode.Italic, mentionTag)
+```
+
+Add tags to an existing set with `MustWith`:
+
+```go
+var postTags = bbcode.MustTagSet(bbcode.AllTags()...).
+	MustWith(mentionTag, youtubeTag)
+```
+
+To change how a tag is parsed, modify a copy of it, and use that in place of the original:
+
+```go
+func rawQuote() bbcode.Tag {
+	t := bbcode.Quote
+	t.Content = bbcode.ContentRaw
+	return t
+}
+
+var rawQuoteTags = postTags.MustWithout(bbcode.Quote).MustWith(rawQuote())
 ```
 
 ### Tag categories
@@ -119,11 +140,10 @@ const (
 	CategoryEmbed
 )
 
-var postTags = bbcode.MustTagSet(bbcode.AllTagNames()...).
-	MustWith(
-		bbcode.Tag{Name: "dice", Category: CategoryGame},
-		bbcode.Tag{Name: "poll", Category: CategoryGame | CategoryEmbed},
-	)
+var (
+	diceTag = bbcode.Tag{Name: "dice", Category: CategoryGame}
+	pollTag = bbcode.Tag{Name: "poll", Category: CategoryGame | CategoryEmbed}
+)
 
 // Games can't be inside each other.
 func renderDice(w *bbcode.Writer, n bbcode.Node) {
@@ -148,7 +168,7 @@ Existing renderers like `HTMLHandlers` can be extended using `With`:
 ```go
 var handlers = bbcode.HTMLHandlers().
 	With(bbcode.Bold, bbcode.Wrap("<b>", "</b>")).
-	With("youtube", renderYouTube)
+	With(youtubeTag, renderYouTube)
 
 func renderYouTube(w *bbcode.Writer, n bbcode.Node) {
 	w.Raw(`<a class="video" href="https://www.youtube.com/watch?v=`)
@@ -202,7 +222,7 @@ func renderMention(w *bbcode.WriterData[PageData], n bbcode.Node) {
 }
 
 var html = bbcode.NewRendererPoolData(bbcode.ConfigData[PageData]{
-	Handlers: bbcode.HTMLHandlersData[PageData]().With("mention", renderMention),
+	Handlers: bbcode.HTMLHandlersData[PageData]().With(mentionTag, renderMention),
 })
 ```
 
@@ -214,36 +234,37 @@ Everything that deals with handlers has a `Data` version that works the same way
 
 ### Starting from scratch
 
-If your site's BBCode is very different from what's built-in, start with no tags and no handlers, and add only your own:
+If your site's BBCode is very different from what's built-in, use only your own tags and handlers:
 
 ```go
-var siteTags = bbcode.MustTagSet().MustWith(
-	bbcode.Tag{Name: "shout"},
-	bbcode.Tag{Name: "whisper"},
+var (
+	shoutTag   = bbcode.Tag{Name: "shout"}
+	whisperTag = bbcode.Tag{Name: "whisper"}
 )
 
+var siteTags = bbcode.MustTagSet(shoutTag, whisperTag)
+
 var siteHTML = bbcode.EmptyHTMLHandlers().
-	With("shout", bbcode.Wrap("<strong>", "</strong>")).
-	With("whisper", bbcode.Wrap("<small>", "</small>"))
+	With(shoutTag, bbcode.Wrap("<strong>", "</strong>")).
+	With(whisperTag, bbcode.Wrap("<small>", "</small>"))
 
 var siteText = bbcode.EmptyPlainTextHandlers().
-	With("shout", nil). // just show the contents
-	With("whisper", bbcode.Omit)
+	With(shoutTag, nil). // just show the contents
+	With(whisperTag, bbcode.Omit)
 ```
 
 `EmptyHTMLHandlers` escapes text for HTML, and `EmptyPlainTextHandlers` leaves it as it is.
 
 ### Catching missing handlers
 
-A tag without a handler just shows its contents, so a typo in a tag's name is easy to miss. To catch that, finish your
+A tag without a handler just shows its contents, so a forgotten one is easy to miss. To catch that, finish your
 handlers with `MustHandle` and the tag sets you'll use them with:
 
 ```go
-var siteTags = bbcode.MustTagSet(bbcode.Bold, bbcode.User).
-	MustWith(bbcode.Tag{Name: "mention", Category: bbcode.CategoryLink})
+var siteTags = bbcode.MustTagSet(bbcode.Bold, bbcode.User, mentionTag)
 
+// Oops, there's nothing for mentionTag.
 var siteHandlers = bbcode.HTMLHandlersData[PageData]().
-	With("mentoin", renderMention). // oops
 	MustHandle(siteTags)
 ```
 
@@ -279,7 +300,7 @@ func renderPage(posts []string) []template.HTML {
 		docs[i] = parser.Parse(post, postTags)
 		
 		// Collect mentions.
-		for n := range docs[i].All("mention") {
+		for n := range docs[i].All(mentionTag.Name) {
 			id, _ := n.Option()
 			mentioned = append(mentioned, id)
 		}
@@ -305,11 +326,12 @@ func renderPage(posts []string) []template.HTML {
 A parsed document can be used until its parser is released. Strings taken from it, such as `n.Option()`, stay valid
 after that.
 
-Nodes can tell you what they're inside, so you can, for example, skip mentions in quotes when sending notifications:
+Nodes can tell you what they're inside, so you can, for example, skip mentions in quotes when sending notifications.
+Parsed documents refer to tags by name, so use the tag's `Name` here:
 
 ```go
-for n := range doc.All("mention") {
-	if !n.IsInside(bbcode.Quote) {
+for n := range doc.All(mentionTag.Name) {
+	if !n.IsInside(bbcode.Quote.Name) {
 		id, _ := n.Option()
 		notify(id)
 	}

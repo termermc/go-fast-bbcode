@@ -63,7 +63,7 @@ func build(t testing.TB, p *Parser, src string, f func(b *builder)) *Doc {
 	return p.finish()
 }
 
-var fullSet = MustTagSet(AllTagNames()...)
+var fullSet = MustTagSet(AllTags()...)
 
 // dump renders a tree as e.g. `b("x" quote{option name:value}("y"))`.
 func dump(nodes func(func(Node) bool)) string {
@@ -109,7 +109,7 @@ func TestDoc(t *testing.T) {
 	if got, want := dump(d.Children()), `"hi " b("dear " user{42}("bob")) "!"`; got != want {
 		t.Errorf("tree = %s, want %s", got, want)
 	}
-	users := slices.Collect(d.All(User))
+	users := slices.Collect(d.All(User.Name))
 	if len(users) != 1 {
 		t.Fatalf("found %d users, want 1", len(users))
 	}
@@ -123,7 +123,7 @@ func TestDoc(t *testing.T) {
 	if u.Source() != "[user=42]bob[/user]" || u.Content() != "bob" {
 		t.Errorf("Source() = %q, Content() = %q", u.Source(), u.Content())
 	}
-	for b := range d.All(Bold) {
+	for b := range d.All(Bold.Name) {
 		if _, ok := b.Option(); ok {
 			t.Error("bold has an option")
 		}
@@ -132,7 +132,7 @@ func TestDoc(t *testing.T) {
 
 func TestIntAttr(t *testing.T) {
 	const src = `[img="7" a=12 b=-3 c=1.5 d=5px e='' f=99999999999999999999 g=0x10]x[/img]`
-	for n := range NewParser().Parse(src, fullSet).All(Image) {
+	for n := range NewParser().Parse(src, fullSet).All(Image.Name) {
 		for _, tt := range []struct {
 			name string
 			want int
@@ -188,7 +188,7 @@ func TestCategories(t *testing.T) {
 	}
 
 	// Built-in tags must leave the custom bits alone.
-	for _, tag := range builtins {
+	for _, tag := range AllTags() {
 		if tag.Category >= CategoryCustom {
 			t.Errorf("%s has custom category %#x", tag.Name, uint64(tag.Category))
 		}
@@ -201,14 +201,14 @@ func TestIsInside(t *testing.T) {
 	// Parents are relative to each document, so check one that isn't the parser's first.
 	p.Parse(src, fullSet)
 	var quoted, others []string
-	for n := range p.Parse(src, fullSet).All(User) {
+	for n := range p.Parse(src, fullSet).All(User.Name) {
 		id, _ := n.Option()
 		if n.IsInside("QUOTE") {
 			quoted = append(quoted, id)
 		} else {
 			others = append(others, id)
 		}
-		if n.IsInside(User) || n.IsInside("unknown") {
+		if n.IsInside(User.Name) || n.IsInside("unknown") {
 			t.Errorf("user %s is inside itself or an unknown tag", id)
 		}
 	}
@@ -243,7 +243,7 @@ func TestMalformed(t *testing.T) {
 	if got, want := dump(d.Children()), `b(i("x")) "[/i]y"`; got != want {
 		t.Errorf("misnested: %s, want %s", got, want)
 	}
-	for n := range d.All(Italic) {
+	for n := range d.All(Italic.Name) {
 		if n.Source() != "[i]x" {
 			t.Errorf("implicitly closed source = %q", n.Source())
 		}
@@ -291,7 +291,7 @@ func TestManyDocs(t *testing.T) {
 		if got, want := dump(d.Children()), `"hi " b("dear " user{42}("bob")) "!"`; got != want {
 			t.Fatalf("doc %d = %s, want %s", i, got, want)
 		}
-		for u := range d.All(User) {
+		for u := range d.All(User.Name) {
 			if id, _ := u.Option(); id != "42" {
 				t.Fatalf("doc %d: option = %q", i, id)
 			}
@@ -333,7 +333,7 @@ func TestNoAllocsWhenWarm(t *testing.T) {
 		p.addText(span{17, 20})
 		p.closeTag(user, span{20, 27})
 		d := p.finish()
-		for u := range d.All(User) {
+		for u := range d.All(User.Name) {
 			if id, _ := u.Option(); id != "42" || u.Content() != "bob" {
 				t.Fatal("wrong mention")
 			}
@@ -355,13 +355,13 @@ func TestNodeSize(t *testing.T) {
 }
 
 func TestTagSet(t *testing.T) {
-	for _, name := range AllTagNames() {
-		slot, ok := fullSet.lookup(strings.ToUpper(name))
-		if !ok || fullSet.tags[slot].Name != name {
-			t.Errorf("lookup(%q) failed", name)
+	for _, tag := range AllTags() {
+		slot, ok := fullSet.lookup(strings.ToUpper(tag.Name))
+		if !ok || fullSet.tags[slot] != tag {
+			t.Errorf("lookup(%q) failed", tag.Name)
 		}
 	}
-	basic := MustTagSet(Bold, "I")
+	basic := MustTagSet(Bold, Tag{Name: "I"})
 	for _, name := range []string{"user", "", "b ", strings.Repeat("b", maxTagName+1)} {
 		if _, ok := basic.lookup(name); ok {
 			t.Errorf("lookup(%q) succeeded", name)
@@ -372,7 +372,7 @@ func TestTagSet(t *testing.T) {
 		"empty name":        {},
 		"invalid name":      {Name: "a b"},
 		"invalid mode":      {Name: "x", Content: 99},
-		"missing container": {Name: "x", ItemOf: List},
+		"missing container": {Name: "x", ItemOf: List.Name},
 		"own container":     {Name: "x", ItemOf: "X"},
 	} {
 		if _, err := basic.With(bad); err == nil {
@@ -388,7 +388,7 @@ func TestLookupNameLengths(t *testing.T) {
 		// Names that are prefixes of each other, or differ in one byte.
 		tags = append(tags, Tag{Name: strings.Repeat("a", n)}, Tag{Name: strings.Repeat("a", n-1) + "b"})
 	}
-	set, err := MustTagSet().With(tags...)
+	set, err := NewTagSet(tags...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,17 +468,17 @@ func TestLookupManyTags(t *testing.T) {
 	}
 }
 
-func TestAllTagNames(t *testing.T) {
-	names := slices.DeleteFunc(AllTagNames(), func(name string) bool {
-		return name == Image
+func TestAllTags(t *testing.T) {
+	tags := slices.DeleteFunc(AllTags(), func(tag Tag) bool {
+		return tag == Image
 	})
-	set := MustTagSet(names...)
-	if _, ok := set.lookup(Image); ok || len(set.tags) != len(fullSet.tags)-1 {
+	set := MustTagSet(tags...)
+	if _, ok := set.lookup(Image.Name); ok || len(set.tags) != len(fullSet.tags)-1 {
 		t.Errorf("set without images has %d tags, includes images: %v", len(set.tags)-1, ok)
 	}
-	// Modifying the names must not affect later calls.
-	if names := AllTagNames(); len(names) != len(builtins) || !slices.Contains(names, Image) {
-		t.Errorf("AllTagNames() = %q after modifying an earlier result", names)
+	// Modifying the slice must not affect later calls.
+	if tags := AllTags(); len(tags) != len(fullSet.tags)-1 || !slices.Contains(tags, Image) {
+		t.Errorf("AllTags() = %v after modifying an earlier result", tags)
 	}
 }
 
@@ -487,8 +487,8 @@ func TestCustomTags(t *testing.T) {
 	set, err := basic.With(
 		Tag{Name: "Dice"},
 		Tag{Name: "Roll", ItemOf: "DICE"},
-		// Redefines a built-in tag that basic lacks.
-		Tag{Name: User},
+		// A different definition of a tag that basic lacks.
+		Tag{Name: User.Name},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -520,37 +520,29 @@ func TestCustomTags(t *testing.T) {
 }
 
 func TestWithout(t *testing.T) {
-	names := func(s *TagSet) []string {
-		var names []string
-		for _, tag := range s.tags[1:] {
-			names = append(names, tag.Name)
-		}
-		return names
-	}
-	base := MustTagSet(Bold, List, ListItem, Italic).MustWith(
-		// Listed before its container, to check that order doesn't matter.
-		Tag{Name: "subitem", ItemOf: "item"},
-		Tag{Name: "item", ItemOf: "menu"},
-		Tag{Name: "menu"},
-	)
-	all := names(base)
+	subitem := Tag{Name: "subitem", ItemOf: "item"}
+	item := Tag{Name: "item", ItemOf: "menu"}
+	menu := Tag{Name: "menu"}
+	// Items are listed before their containers, to check that order doesn't matter.
+	base := MustTagSet(Bold, List, ListItem, Italic, subitem, item, menu)
+	all := []Tag{Bold, List, ListItem, Italic, subitem, item, menu}
 	for _, tt := range []struct {
-		remove, want []string
+		remove, want []Tag
 	}{
 		{nil, all},
-		{[]string{"B"}, []string{List, ListItem, Italic, "subitem", "item", "menu"}},
-		{[]string{List}, []string{Bold, Italic, "subitem", "item", "menu"}},
-		{[]string{List, ListItem}, []string{Bold, Italic, "subitem", "item", "menu"}},
-		{[]string{ListItem}, []string{Bold, List, Italic, "subitem", "item", "menu"}},
-		{[]string{"menu", Bold}, []string{List, ListItem, Italic}},
+		{[]Tag{{Name: "B"}}, []Tag{List, ListItem, Italic, subitem, item, menu}},
+		{[]Tag{List}, []Tag{Bold, Italic, subitem, item, menu}},
+		{[]Tag{List, ListItem}, []Tag{Bold, Italic, subitem, item, menu}},
+		{[]Tag{ListItem}, []Tag{Bold, List, Italic, subitem, item, menu}},
+		{[]Tag{menu, Bold}, []Tag{List, ListItem, Italic}},
 		{all, nil},
 	} {
-		if got := names(base.MustWithout(tt.remove...)); !slices.Equal(got, tt.want) {
-			t.Errorf("MustWithout(%q) = %q, want %q", tt.remove, got, tt.want)
+		if got := base.MustWithout(tt.remove...).tags[1:]; !slices.Equal(got, tt.want) {
+			t.Errorf("MustWithout(%v) = %v, want %v", tt.remove, got, tt.want)
 		}
 	}
-	if got := names(base); !slices.Equal(got, all) {
-		t.Errorf("the original set is now %q", got)
+	if got := base.tags[1:]; !slices.Equal(got, all) {
+		t.Errorf("the original set is now %v", got)
 	}
 
 	// A removed tag is literal text, and its name can be reused.
@@ -559,7 +551,9 @@ func TestWithout(t *testing.T) {
 	if got, want := dump(p.Parse(src, base.MustWithout(Bold)).Children()), `"[b]x[/b]" i("y")`; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
-	raw := base.MustWithout(Italic).MustWith(Tag{Name: Italic, Content: ContentRaw})
+	rawItalic := Italic
+	rawItalic.Content = ContentRaw
+	raw := base.MustWithout(Italic).MustWith(rawItalic)
 	if got, want := dump(p.Parse("[i][b]x[/b][/i]", raw).Children()), `i("[b]x[/b]")`; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
@@ -567,23 +561,23 @@ func TestWithout(t *testing.T) {
 
 func TestTagSetErrors(t *testing.T) {
 	bold := MustTagSet(Bold)
-	newSet := func(names ...string) func() (*TagSet, error) {
+	newSet := func(tags ...Tag) func() (*TagSet, error) {
 		return func() (*TagSet, error) {
-			return NewTagSet(names...)
+			return NewTagSet(tags...)
 		}
 	}
-	without := func(names ...string) func() (*TagSet, error) {
+	without := func(tags ...Tag) func() (*TagSet, error) {
 		return func() (*TagSet, error) {
-			return bold.Without(names...)
+			return bold.Without(tags...)
 		}
 	}
 	for name, f := range map[string]func() (*TagSet, error){
-		"NewTagSet with text":                newSet(Text),
-		"NewTagSet with an unknown tag":      newSet("dice"),
+		"NewTagSet with text":                newSet(Tag{Name: Text}),
+		"NewTagSet with an invalid name":     newSet(Tag{Name: "a b"}),
 		"NewTagSet with a repeated tag":      newSet(Bold, Bold),
 		"NewTagSet with an item but no list": newSet(ListItem),
 		"Without a tag not in the set":       without(Italic),
-		"Without an invalid name":            without(""),
+		"Without an invalid name":            without(Tag{}),
 	} {
 		if set, err := f(); err == nil || set != nil {
 			t.Errorf("%s: got %v, %v, want an error", name, set, err)
@@ -594,10 +588,10 @@ func TestTagSetErrors(t *testing.T) {
 func TestTagSetPanics(t *testing.T) {
 	for name, f := range map[string]func(){
 		"MustTagSet": func() {
-			MustTagSet("dice")
+			MustTagSet(Tag{Name: "a b"})
 		},
 		"MustWith": func() {
-			MustTagSet(Bold).MustWith(Tag{Name: Bold})
+			MustTagSet(Bold).MustWith(Bold)
 		},
 		"MustWithout": func() {
 			MustTagSet(Bold).MustWithout(Italic)
