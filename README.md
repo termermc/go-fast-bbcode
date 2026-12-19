@@ -191,6 +191,52 @@ It reads the tag from a `Node`: `n.Option()` is the value in `[tag=value]`, `n.A
 
 `Wrap` and `WrapBlock` make handlers that put fixed markup around a tag's contents, and `Omit` hides a tag completely.
 
+### Reusing handlers
+
+`Get` returns the handler for a tag. Use it to give one tag's handler to another, or to fall back to the original when
+you replace it:
+
+```go
+var colourTag = bbcode.Tag{Name: "colour"}
+
+var base = bbcode.HTMLHandlers()
+var baseQuote = base.Get(bbcode.Quote)
+
+var handlers = base.
+	With(colourTag, base.Get(bbcode.Color)).
+	With(bbcode.Quote, func(w *bbcode.Writer, n bbcode.Node) {
+		if source, _ := n.Option(); source == "staff" {
+			w.Block(`<div class="staff-note">`, n, "</div>")
+			return
+		}
+		baseQuote(w, n)
+	})
+```
+
+### Tags that only accept certain children
+
+`w.Node` writes a single child, so a handler can choose which ones to show, as `[table]` does with its rows:
+
+```go
+func renderGallery(w *bbcode.Writer, n bbcode.Node) {
+	w.Raw("<ul>")
+	for child := range n.Children() {
+		if w.IsTruncated() {
+			break
+		}
+		if child.Tag() == bbcode.Image.Name && !child.IsDangling() {
+			w.Raw("<li>")
+			w.Node(child)
+			w.Raw("</li>")
+		}
+	}
+	w.Raw("</ul>")
+}
+```
+
+`w.IsTruncated` is true once the output has reached `MaxLen`, after which only markup is written. `IsDangling` is true
+for a tag with neither contents nor a closing tag, such as a `[b]` at the end of a post, which is shown as text.
+
 ### Providing custom data for rendering
 
 Handlers often need to know something about the page, such as the names of users. For that, use the versions of the

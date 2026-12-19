@@ -355,7 +355,7 @@ func htmlSpoiler[T any](w *WriterData[T], n Node) {
 }
 
 func htmlInlineSpoiler[T any](w *WriterData[T], n Node) {
-	if w.IsInside(InlineSpoiler.Name) {
+	if w.IsInside(n.Tag()) {
 		// Already hidden by the outer one.
 		w.Children(n)
 		return
@@ -433,10 +433,10 @@ func writeOnly[T any](w *WriterData[T], n Node, open, close, a, b string) {
 	w.Raw(open)
 	w.Edge()
 	for c := range n.Children() {
-		if w.truncated {
+		if w.IsTruncated() {
 			break
 		}
-		if t := c.Tag(); (t == a || t == b) && !c.isDangling() {
+		if t := c.Tag(); (t == a || t == b) && !c.IsDangling() {
 			w.Node(c)
 		}
 	}

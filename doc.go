@@ -191,6 +191,23 @@ func (n Node) IsInsideCategory(category TagCategory) bool {
 	return false
 }
 
+// IsDangling reports whether n is an unclosed tag with nothing in it, like the last tag in "hello [b]". These are shown
+// as written, without calling their handler. A handler that only accepts certain children should leave them out, or
+// they would add text where it doesn't belong. It is false for text, and for items, which need no closing tag.
+func (n Node) IsDangling() bool {
+	d := n.data()
+	if d.inner.end != d.outer.end || d.slot == textSlot || n.doc.set.containers[d.slot] != textSlot {
+		return false
+	}
+	switch d.next - n.index {
+	case 1:
+		return true
+	case 2:
+		return n.doc.nodes[n.index+1].slot == textSlot && strings.TrimSpace(n.Content()) == ""
+	}
+	return false
+}
+
 // Option returns the value in [tag=value], and whether there was one.
 func (n Node) Option() (value string, ok bool) {
 	return n.Attr("")

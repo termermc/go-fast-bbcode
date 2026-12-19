@@ -284,6 +284,116 @@ func TestHandlers(t *testing.T) {
 	}
 }
 
+func TestGetHandler(t *testing.T) {
+	colour := Tag{Name: "colour"}
+	hide := Tag{Name: "hide", Category: CategoryClickable}
+	user := Tag{Name: "member"}
+	tags := fullSet.MustWith(colour, hide, user)
+	base := HTMLHandlers()
+	quote := base.Get(Quote)
+	html := NewRendererPool(Config{Handlers: base.
+		With(colour, base.Get(Tag{Name: "COLOR"})).
+		With(hide, base.Get(InlineSpoiler)).
+		With(user, base.Get(User)).
+		With(Bold, base.Get(Tag{})).
+		With(Quote, func(w *Writer, n Node) {
+			if source, _ := n.Option(); source == "me" {
+				w.Raw("<me>")
+				w.Children(n)
+				w.Raw("</me>")
+				return
+			}
+			quote(w, n)
+		}),
+	})
+	const open = `<label class="bbcode-spoiler"><input type="radio" aria-label="Show spoiler"><span><span>`
+	for _, tt := range []struct{ src, want string }{
+		{"[colour=red]a[/colour]", `<span style="color:red">a</span>`},
+		{"[hide]a[hide]b[/hide][/hide]", open + "ab</span></span></label>"},
+		// Tags without a handler show their contents.
+		{"[member]a[/member][b]b[i]c[/i][/b]", "ab<em>c</em>"},
+		{"[quote=me]a[/quote][quote]b[/quote]", "<me>a</me><blockquote><div>b</div></blockquote>"},
+	} {
+		if got := html.Render(tt.src, tags); got != tt.want {
+			t.Errorf("%q\n got %s\nwant %s", tt.src, got, tt.want)
+		}
+	}
+}
+
+// Custom tags must be able to do what the built-in tables do.
+func TestContainerHandlers(t *testing.T) {
+	grid := Tag{Name: "grid"}
+	cell := Tag{Name: "cell"}
+	menu := Tag{Name: "menu"}
+	tags := fullSet.MustWith(grid, cell, menu)
+	handlers := HTMLHandlers().
+		With(cell, Wrap("<cell>", "</cell>")).
+		With(grid, func(w *Writer, n Node) {
+			w.Raw("<grid>")
+			for c := range n.Children() {
+				if c.Tag() == cell.Name && !c.IsDangling() {
+					w.Node(c)
+				}
+			}
+			w.Raw("</grid>")
+		}).
+		With(menu, func(w *Writer, n Node) {
+			w.Raw("<menu>")
+			for c := range n.Children() {
+				if w.IsTruncated() {
+					break
+				}
+				w.Raw("<li>")
+				w.Node(c)
+				w.Raw("</li>")
+			}
+			w.Raw("</menu>")
+		})
+	full := NewRendererPool(Config{Handlers: handlers})
+	short := NewRendererPool(Config{Handlers: handlers, MaxLen: 2})
+	for _, tt := range []struct{ src, full, short string }{
+		{"[grid]x[cell]abc[/cell][cell]d[/cell][/grid]", "<grid><cell>abc</cell><cell>d</cell></grid>",
+			"<grid><cell>ab</cell></grid>"},
+		{"[grid][cell]a[/cell][cell]", "<grid><cell>a</cell></grid>", "<grid><cell>a</cell></grid>"},
+		{"[menu][b]abc[/b][i]d[/i]e[/menu]",
+			"<menu><li><strong>abc</strong></li><li><em>d</em></li><li>e</li></menu>",
+			"<menu><li><strong>ab</strong></li></menu>"},
+	} {
+		if got := full.Render(tt.src, tags); got != tt.full {
+			t.Errorf("%q\n got %s\nwant %s", tt.src, got, tt.full)
+		}
+		if got := short.Render(tt.src, tags); got != tt.short {
+			t.Errorf("%q cut short\n got %s\nwant %s", tt.src, got, tt.short)
+		}
+	}
+}
+
+func TestIsDangling(t *testing.T) {
+	for _, tt := range []struct {
+		src  string
+		want []bool
+	}{
+		{"a[b]", []bool{false, true}},
+		{"[b] \n", []bool{true}},
+		{"[b]a", []bool{false}},
+		{"[b][/b]", []bool{false}},
+		{"[b][i]", []bool{false}},
+	} {
+		var got []bool
+		for n := range NewParser().Parse(tt.src, fullSet).Children() {
+			got = append(got, n.IsDangling())
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%q: got %v, want %v", tt.src, got, tt.want)
+		}
+	}
+	for n := range NewParser().Parse("[list][*]", fullSet).All(ListItem.Name) {
+		if n.IsDangling() {
+			t.Error("an empty item is dangling")
+		}
+	}
+}
+
 func TestAsWritten(t *testing.T) {
 	h := func(w *WriterData[pageData], n Node) {
 		w.AsWritten(n)

@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"unicode/utf8"
 )
@@ -49,6 +48,23 @@ func (h HandlersData[T]) With(tag Tag, handler HandlerData[T]) HandlersData[T] {
 	byName[string(name)] = handler
 	h.byName = byName
 	return h
+}
+
+// Get returns the handler for a tag, so that it can be used for another tag, or called by a handler that replaces it.
+// Tags are matched by name only. If the tag has no handler, the result is one that just shows the tag's contents, so it
+// is never nil.
+//
+// The handlers for [Table], [TableRow], [TableHeader] and [TableCell] find each other by name, so they are of no use for
+// other tags.
+func (h HandlersData[T]) Get(tag Tag) HandlerData[T] {
+	var buf [maxTagName]byte
+	name, _ := foldName(&buf, tag.Name)
+	if handler := h.byName[string(name)]; handler != nil {
+		return handler
+	}
+	return func(w *WriterData[T], n Node) {
+		w.Children(n)
+	}
 }
 
 // Unhandled returns the names of the tags in set that h has no handler for, in alphabetical order. These just show
@@ -271,14 +287,18 @@ func (w *WriterData[T]) nodes(first, end uint32) {
 	}
 }
 
-// Node renders n itself with its usual handler. It is for handlers that need to treat some children specially.
+// Node renders n itself with its usual handler. It is for handlers that need to treat some children specially. Like
+// [WriterData.Children], it does nothing once [WriterData.IsTruncated] reports true.
 func (w *WriterData[T]) Node(n Node) {
+	if w.truncated {
+		return
+	}
 	d := n.data()
 	if d.slot == textSlot {
 		w.Text(n.Content())
 		return
 	}
-	if n.isDangling() {
+	if n.IsDangling() {
 		w.Text(n.Source())
 		return
 	}
@@ -292,6 +312,13 @@ func (w *WriterData[T]) Node(n Node) {
 	w.current = outer
 }
 
+// IsTruncated reports whether the output has been cut short by MaxLen in [ConfigData]. No more text is written after
+// that, but markup still is, so that what was opened can be closed. A handler that writes markup around each child
+// should stop when this is true.
+func (w *WriterData[T]) IsTruncated() bool {
+	return w.truncated
+}
+
 // AsWritten renders n with its tags shown as text, as they were written, and its contents as usual. It is for handlers
 // that don't accept a tag, such as one with an invalid option.
 func (w *WriterData[T]) AsWritten(n Node) {
@@ -303,23 +330,6 @@ func (w *WriterData[T]) AsWritten(n Node) {
 	w.Text(span{d.outer.start, d.inner.start}.of(w.doc.src))
 	w.Children(n)
 	w.Text(span{d.inner.end, d.outer.end}.of(w.doc.src))
-}
-
-// isDangling reports whether n is an unclosed tag with nothing in it, like the last tag in "hello [b]". These are shown
-// as written.
-func (n Node) isDangling() bool {
-	d := n.data()
-	if d.inner.end != d.outer.end || n.doc.set.containers[d.slot] != textSlot {
-		// Closed, or an item, which needs no closing tag.
-		return false
-	}
-	switch d.next - n.index {
-	case 1:
-		return true
-	case 2:
-		return n.doc.nodes[n.index+1].slot == textSlot && strings.TrimSpace(n.Content()) == ""
-	}
-	return false
 }
 
 // Parent returns the name of the tag that contains the node being rendered, or with a higher level, of that tag's
