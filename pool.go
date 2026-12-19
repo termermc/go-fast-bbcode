@@ -86,13 +86,19 @@ type RendererLease struct {
 
 // NewRendererPool returns a pool of renderers with the given configuration.
 func NewRendererPool(config Config) *RendererPool {
-	return &RendererPool{config: config}
+	return &RendererPool{
+		config: config,
+	}
 }
 
 // Lease returns a renderer that is the caller's alone until it calls [RendererLease.Release].
 func (rp *RendererPool) Lease() RendererLease {
 	r := rp.get()
-	return RendererLease{Renderer: r, pool: rp, releases: r.data.releases.Load()}
+	return RendererLease{
+		Renderer: r,
+		pool:     rp,
+		releases: r.data.releases.Load(),
+	}
 }
 
 // Render parses src and returns it rendered, leasing a parser and a renderer to do so.

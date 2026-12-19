@@ -107,7 +107,9 @@ type Renderer struct {
 
 // NewRenderer returns a [Renderer] with the given configuration.
 func NewRenderer(config Config) *Renderer {
-	return &Renderer{data: *NewRendererData(config)}
+	return &Renderer{
+		data: *NewRendererData(config),
+	}
 }
 
 // Append renders doc and appends the result to dst, returning the extended slice. Line breaks at the very start and end

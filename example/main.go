@@ -16,20 +16,20 @@ import (
 const maxSource = 64 << 10
 
 // These are shared by every request. The pools lease each one its own parser and renderers.
-var (
-	tags = bbcode.MustTagSet(bbcode.AllTagNames()...).
-		// These need handlers that know about the site's users and media.
-		MustWithout(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery)
-	parsers bbcode.ParserPool
-	html    = bbcode.NewRendererPool(bbcode.Config{
-		Handlers: bbcode.HTMLHandlers().MustHandle(tags),
-	})
-	preview = bbcode.NewRendererPool(bbcode.Config{
-		Handlers:  bbcode.PlainTextHandlers().MustHandle(tags),
-		LineBreak: " ",
-		MaxLen:    140,
-	})
-)
+var tags = bbcode.MustTagSet(bbcode.AllTagNames()...).
+	// These need handlers that know about the site's users and media.
+	MustWithout(bbcode.User, bbcode.Media, bbcode.Attach, bbcode.Gallery)
+
+var parsers bbcode.ParserPool
+
+var html = bbcode.NewRendererPool(bbcode.Config{
+	Handlers: bbcode.HTMLHandlers().MustHandle(tags),
+})
+var preview = bbcode.NewRendererPool(bbcode.Config{
+	Handlers:  bbcode.PlainTextHandlers().MustHandle(tags),
+	LineBreak: " ",
+	MaxLen:    140,
+})
 
 var page = template.Must(template.New("page").Parse(`<!DOCTYPE html>
 <html lang="en">

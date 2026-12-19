@@ -200,7 +200,10 @@ func (p *Parser) openTag(slot uint16, tag span, firstAttr uint32) bool {
 		return false
 	}
 	parent := p.parent()
-	p.stack = append(p.stack, openTag{node: p.nextNode(), slot: slot})
+	p.stack = append(p.stack, openTag{
+		node: p.nextNode(),
+		slot: slot,
+	})
 	p.slots[slot].open++
 	p.nodes = append(p.nodes, node{
 		outer:     tag,

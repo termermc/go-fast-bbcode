@@ -53,7 +53,10 @@ func ParseURL(s string) (u ParsedURL, ok bool) {
 		if !isEmail(rest) {
 			return ParsedURL{}, false
 		}
-		return ParsedURL{Scheme: "mailto", raw: s}, true
+		return ParsedURL{
+			Scheme: "mailto",
+			raw:    s,
+		}, true
 	default:
 		return ParsedURL{}, false
 	}

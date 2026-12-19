@@ -69,7 +69,9 @@ func TestReleaseOnce(t *testing.T) {
 	testReleaseOnce(t, parsers.Lease, func(l ParserLease) *Parser {
 		return l.Parser
 	})
-	renderers := NewRendererPool(Config{Handlers: HTMLHandlers()})
+	renderers := NewRendererPool(Config{
+		Handlers: HTMLHandlers(),
+	})
 	testReleaseOnce(t, renderers.Lease, func(l RendererLease) *Renderer {
 		return l.Renderer
 	})
