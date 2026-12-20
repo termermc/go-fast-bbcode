@@ -91,7 +91,7 @@ func ParseURL(s string) (u ParsedURL, ok bool) {
 	return u, true
 }
 
-// isScheme reports whether s is the given lowercase scheme, ignoring ASCII case. Unlike [strings.EqualFold], it doesn't
+// isScheme returns whether s is the given lowercase scheme, ignoring ASCII case. Unlike [strings.EqualFold], it doesn't
 // take "httpſ" to be "https", which browsers would treat as a relative URL.
 func isScheme(s, scheme string) bool {
 	if len(s) != len(scheme) {
@@ -123,7 +123,7 @@ func lowerASCII(s string) string {
 	return s
 }
 
-// isOddIPv4 reports whether browsers would take host to be an IPv4 address, or an invalid one, although it isn't
+// isOddIPv4 returns whether browsers would take host to be an IPv4 address, or an invalid one, although it isn't
 // written in the usual way. They do so for any host whose last part is a number, such as "127.1" or "0x7f000001".
 func isOddIPv4(host string) bool {
 	last := strings.TrimSuffix(host, ".")
@@ -154,7 +154,7 @@ func ParseLink(s string) (u ParsedURL, ok bool) {
 	return ParseURL(s)
 }
 
-// startsWithDomain reports whether s starts with a plausible domain name, followed by nothing, a port, a path, a query
+// startsWithDomain returns whether s starts with a plausible domain name, followed by nothing, a port, a path, a query
 // or a fragment. The name needs a dot and a top-level domain that isn't a number, to rule out words, schemes, and text
 // like "1.5" or "wait...".
 func startsWithDomain(s string) bool {

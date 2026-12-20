@@ -134,7 +134,12 @@ func (r *Renderer) Append(dst []byte, doc *Doc) []byte {
 	return r.data.Append(dst, doc, struct{}{})
 }
 
-// IsTruncated reports whether the last document was cut short by MaxLen in [Config].
+// Render renders doc and returns the result, which is the same as that of [Renderer.Append].
+func (r *Renderer) Render(doc *Doc) string {
+	return r.data.Render(doc, struct{}{})
+}
+
+// IsTruncated returns whether the last document was cut short by MaxLen in [Config].
 func (r *Renderer) IsTruncated() bool {
 	return r.data.IsTruncated()
 }
@@ -153,7 +158,7 @@ type RendererData[T any] struct {
 	lastSet   *TagSet
 	lastTable []HandlerData[T]
 
-	// Reused by render.
+	// Reused by Render.
 	buf []byte
 
 	// How many times a lease has released this.
@@ -179,6 +184,34 @@ func NewRendererData[T any](config ConfigData[T]) *RendererData[T] {
 // Append renders doc and appends the result to dst, returning the extended slice. Line breaks at the very start and end
 // are dropped. Handlers can use data as Data in [WriterData].
 func (r *RendererData[T]) Append(dst []byte, doc *Doc, data T) []byte {
+	var clean int
+	if doc.isText() {
+		var unchanged bool
+		if clean, unchanged = r.config.scan(doc.src); unchanged {
+			r.w.truncated = false
+			return append(dst, doc.src...)
+		}
+	}
+	return r.appendDoc(dst, doc, data, clean)
+}
+
+// Render renders doc and returns the result, which is the same as that of [RendererData.Append]. If rendering wouldn't
+// change the source, it returns the source itself without allocating. Handlers can use data as Data in [WriterData].
+func (r *RendererData[T]) Render(doc *Doc, data T) string {
+	clean := 0
+	if doc.isText() {
+		var unchanged bool
+		if clean, unchanged = r.config.scan(doc.src); unchanged {
+			r.w.truncated = false
+			return doc.src
+		}
+	}
+	return r.renderDoc(doc, data, clean)
+}
+
+// appendDoc is Append without the shortcut for unchanged text. If doc has no tags, clean is the result of scan, or 0 if
+// it wasn't called. Otherwise, it must be 0.
+func (r *RendererData[T]) appendDoc(dst []byte, doc *Doc, data T, clean int) []byte {
 	r.w = WriterData[T]{
 		Data:       data,
 		buf:        dst,
@@ -190,14 +223,18 @@ func (r *RendererData[T]) Append(dst []byte, doc *Doc, data T) []byte {
 		plain:      r.config.Handlers.plain,
 		singleLine: r.config.LineBreak == " ",
 	}
-	r.w.nodes(0, uint32(len(doc.nodes)))
+	if clean > 0 {
+		r.w.textFrom(doc.src, clean)
+	} else {
+		r.w.nodes(0, uint32(len(doc.nodes)))
+	}
 	dst = r.w.buf
 	// Don't keep the caller's data alive.
 	r.w = WriterData[T]{truncated: r.w.truncated}
 	return dst
 }
 
-// IsTruncated reports whether the last document was cut short by MaxLen in [ConfigData].
+// IsTruncated returns whether the last document was cut short by MaxLen in [ConfigData].
 func (r *RendererData[T]) IsTruncated() bool {
 	return r.w.truncated
 }
@@ -226,13 +263,57 @@ func (r *RendererData[T]) findTable(set *TagSet) []HandlerData[T] {
 	return t
 }
 
-// render parses src and returns it rendered.
-func (r *RendererData[T]) render(src string, set *TagSet, data T) string {
+// scan returns whether text, the whole contents of a document without tags, is certain to render as a string exactly
+// equal to its current version.
+// If not, the first clean bytes have nothing for textFrom to replace, so it doesn't have to check them again.
+func (c *ConfigData[T]) scan(text string) (clean int, unchanged bool) {
+	// There are never more characters than bytes, so anything shorter is sure to fit in MaxLen.
+	if c.MaxLen > 0 && len(text) > c.MaxLen {
+		return 0, false
+	}
+	var special *[256]bool
+	if c.Handlers.plain {
+		special = &plainSpecial
+	} else {
+		special = &htmlSpecial
+	}
+	for i := range len(text) {
+		if special[text[i]] {
+			return i, false
+		}
+	}
+	return len(text), c.LineBreak != " " || isSingleSpaced(text)
+}
+
+// isSingleSpaced returns whether the only blanks in s are lone spaces between other characters.
+func isSingleSpaced(s string) bool {
+	// The start counts as a blank, so that a space there is found too.
+	afterBlank := true
+	for i := range len(s) {
+		blank := isBlank(s[i])
+		if blank && (afterBlank || s[i] == '\t') {
+			return false
+		}
+		afterBlank = blank
+	}
+	return s == "" || !afterBlank
+}
+
+// renderSource parses src and returns it rendered, without the shortcut for unchanged text. clean is as for appendDoc.
+func (r *RendererData[T]) renderSource(src string, set *TagSet, data T, clean int) string {
 	p := sharedParsers.get()
 	defer sharedParsers.put(p)
+	return r.renderDoc(p.Parse(src, set), data, clean)
+}
 
-	out := r.Append(r.buf[:0], p.Parse(src, set), data)
+// renderDoc is Render without the shortcut for unchanged text. clean is as for appendDoc.
+func (r *RendererData[T]) renderDoc(doc *Doc, data T, clean int) string {
+	out := r.appendDoc(r.buf[:0], doc, data, clean)
 	r.buf = recycle(out)
+	// This is cheap, as it only looks at the contents if the lengths are the same.
+	if string(out) == doc.src {
+		return doc.src
+	}
 	return string(out)
 }
 
@@ -288,7 +369,7 @@ func (w *WriterData[T]) nodes(first, end uint32) {
 }
 
 // Node renders n itself with its usual handler. It is for handlers that need to treat some children specially. Like
-// [WriterData.Children], it does nothing once [WriterData.IsTruncated] reports true.
+// [WriterData.Children], it does nothing once [WriterData.IsTruncated] returns true.
 func (w *WriterData[T]) Node(n Node) {
 	if w.truncated {
 		return
@@ -312,7 +393,7 @@ func (w *WriterData[T]) Node(n Node) {
 	w.current = outer
 }
 
-// IsTruncated reports whether the output has been cut short by MaxLen in [ConfigData]. No more text is written after
+// IsTruncated returns whether the output has been cut short by MaxLen in [ConfigData]. No more text is written after
 // that, but markup still is, so that what was opened can be closed. A handler that writes markup around each child
 // should stop when this is true.
 func (w *WriterData[T]) IsTruncated() bool {
@@ -345,12 +426,12 @@ func (w *WriterData[T]) Parent(level int) string {
 	return Node{w.doc, i}.Tag()
 }
 
-// IsInside reports whether the node being rendered is inside a tag with the given name, at any depth.
+// IsInside returns whether the node being rendered is inside a tag with the given name, at any depth.
 func (w *WriterData[T]) IsInside(tag string) bool {
 	return w.current != noParent && Node{w.doc, w.current}.IsInside(tag)
 }
 
-// IsInsideCategory reports whether the node being rendered is inside a tag in any of the given categories, at any
+// IsInsideCategory returns whether the node being rendered is inside a tag in any of the given categories, at any
 // depth.
 func (w *WriterData[T]) IsInsideCategory(category TagCategory) bool {
 	return w.current != noParent && Node{w.doc, w.current}.IsInsideCategory(category)
@@ -385,6 +466,11 @@ func (w *WriterData[T]) FloatAttr(value float64) {
 
 // Text writes text, escaping it if the output is HTML, and replacing line breaks as configured.
 func (w *WriterData[T]) Text(s string) {
+	w.textFrom(s, 0)
+}
+
+// textFrom is Text for when the first clean bytes of s are known to have nothing to replace.
+func (w *WriterData[T]) textFrom(s string, clean int) {
 	if w.singleLine || w.maxLen > 0 {
 		w.textSlow(s)
 		return
@@ -394,7 +480,7 @@ func (w *WriterData[T]) Text(s string) {
 		special = &plainSpecial
 	}
 	start := 0
-	for i := range len(s) {
+	for i := clean; i < len(s); i++ {
 		c := s[i]
 		if !special[c] {
 			continue

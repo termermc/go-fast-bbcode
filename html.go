@@ -189,7 +189,7 @@ func writeImageSize[T any](w *WriterData[T], n Node, name string) {
 	w.Raw(`"`)
 }
 
-// canLink reports whether n may be a link. Browsers don't allow links inside links, and clicking something like
+// canLink returns whether n may be a link. Browsers don't allow links inside links, and clicking something like
 // an inline spoiler must reveal it, not follow a link.
 func canLink[T any](w *WriterData[T], n Node) bool {
 	return !w.IsInsideCategory(CategoryLink) && !n.ContainsCategory(CategoryClickable)

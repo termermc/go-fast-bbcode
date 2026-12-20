@@ -104,11 +104,16 @@ func recycle[T any](s []T) []T {
 	return s[:0]
 }
 
-// begin starts a new document. It panics if src is too long for 32-bit offsets.
-func (p *Parser) begin(src string, set *TagSet) {
+// checkLen panics if src is too long for 32-bit offsets.
+func checkLen(src string) {
 	if uint64(len(src)) > math.MaxUint32 {
 		panic("bbcode: source is larger than 4 GiB")
 	}
+}
+
+// begin starts a new document. It panics if src is too long for 32-bit offsets.
+func (p *Parser) begin(src string, set *TagSet) {
+	checkLen(src)
 	p.src = src
 	p.set = set
 	p.nodeBase = len(p.nodes)
@@ -129,12 +134,17 @@ func (p *Parser) finish() *Doc {
 	for len(p.stack) > 0 {
 		p.closeTop(end, end)
 	}
+	return p.addDoc(p.src, p.set, p.nodeBase, p.attrBase)
+}
+
+// addDoc adds a document with the nodes and attributes from the given indexes on.
+func (p *Parser) addDoc(src string, set *TagSet, nodeBase, attrBase int) *Doc {
 	// Cap the slices so they can't reach into later documents.
 	p.docs = append(p.docs, Doc{
-		src:   p.src,
-		set:   p.set,
-		nodes: p.nodes[p.nodeBase:len(p.nodes):len(p.nodes)],
-		attrs: p.attrs[p.attrBase:len(p.attrs):len(p.attrs)],
+		src:   src,
+		set:   set,
+		nodes: p.nodes[nodeBase:len(p.nodes):len(p.nodes)],
+		attrs: p.attrs[attrBase:len(p.attrs):len(p.attrs)],
 	})
 	return &p.docs[len(p.docs)-1]
 }
@@ -178,7 +188,7 @@ func (p *Parser) addText(s span) {
 	p.textOpen = true
 }
 
-// addAttr adds an attribute for the tag about to be opened, whose attributes began at index first. It reports false if
+// addAttr adds an attribute for the tag about to be opened, whose attributes began at index first. It returns false if
 // the tag already has too many.
 func (p *Parser) addAttr(first uint32, a attr) bool {
 	if p.nextAttr()-first >= maxAttrs {
@@ -194,7 +204,7 @@ func (p *Parser) dropAttrs(first uint32) {
 }
 
 // openTag opens a tag whose opening tag spans tag in the source and whose attributes began at index firstAttr. It
-// reports false, changing nothing, if tags are nested too deeply.
+// returns false, changing nothing, if tags are nested too deeply.
 func (p *Parser) openTag(slot uint16, tag span, firstAttr uint32) bool {
 	if len(p.stack) >= maxDepth {
 		return false
@@ -230,7 +240,7 @@ func (p *Parser) closeTop(innerEnd, outerEnd uint32) {
 }
 
 // closeTag closes the innermost open tag with the given slot, and any unclosed tags inside it, for the closing tag
-// spanning tag in the source. It reports false, changing nothing, if no such tag is open.
+// spanning tag in the source. It returns false, changing nothing, if no such tag is open.
 func (p *Parser) closeTag(slot uint16, tag span) bool {
 	// The count makes stray closing tags cheap: no need to search the stack.
 	if p.slots[slot].open == 0 {

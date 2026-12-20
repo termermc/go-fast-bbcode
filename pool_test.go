@@ -173,3 +173,116 @@ func TestPoolRender(t *testing.T) {
 		t.Errorf("got %q for an empty source", got)
 	}
 }
+
+func TestRenderUnchanged(t *testing.T) {
+	html := Config{Handlers: HTMLHandlers()}
+	plain := Config{Handlers: PlainTextHandlers()}
+	preview := Config{Handlers: PlainTextHandlers(), LineBreak: " ", MaxLen: 11}
+	for _, tt := range []struct {
+		c    Config
+		src  string
+		want bool
+	}{
+		{html, "", true},
+		{html, "hello  world\t", true},
+		{html, "日本語", true},
+		{html, "it's", false},
+		{html, "a < b", false},
+		{html, "a\nb", false},
+		{html, "a\r\nb", false},
+		{html, "[b]a[/b]", false},
+		{plain, "it's a < b", true},
+		{plain, "a\r\nb", false},
+		{preview, "hello world", true},
+		{preview, "hello worlds", false},
+		{preview, "a  b", false},
+		{preview, "a\tb", false},
+		{preview, " a", false},
+		{preview, "a ", false},
+	} {
+		doc := NewParser().Parse(tt.src, fullSet)
+		_, unchanged := tt.c.scan(tt.src)
+		if got := doc.isText() && unchanged; got != tt.want {
+			t.Errorf("unchanged(%q) = %v, want %v", tt.src, got, tt.want)
+		}
+		r := NewRenderer(tt.c)
+		want := string(r.data.appendDoc(nil, doc, struct{}{}, 0))
+		if got := string(r.Append(nil, doc)); got != want {
+			t.Errorf("Append(%q) = %q, want %q", tt.src, got, want)
+		}
+		if got := r.Render(doc); got != want {
+			t.Errorf("Render(%q) = %q, want %q", tt.src, got, want)
+		}
+		if got := NewRendererPool(tt.c).Render(tt.src, fullSet); got != want {
+			t.Errorf("pool's Render(%q) = %q, want %q", tt.src, got, want)
+		}
+	}
+}
+
+func TestRenderUnchangedNoAllocs(t *testing.T) {
+	pool := NewRendererPool(Config{Handlers: HTMLHandlers()})
+	p := NewParser()
+	r := pool.Lease()
+	defer r.Release()
+	// The last has brackets, but no tags.
+	for _, src := range []string{"", "lol same, thanks for posting", "[lol] same"} {
+		if n := testing.AllocsPerRun(100, func() {
+			r.Render(p.Parse(src, fullSet))
+			p.Reset()
+		}); n != 0 {
+			t.Errorf("%q: %v allocs, want 0", src, n)
+		}
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		pool.Render("lol same, thanks for posting", fullSet)
+	}); n != 0 {
+		t.Errorf("%v allocs using the pool, want 0", n)
+	}
+}
+
+// The shortcut must not leave IsTruncated as it was for the document before.
+func TestRenderUnchangedNotTruncated(t *testing.T) {
+	r := NewRenderer(Config{Handlers: HTMLHandlers(), MaxLen: 3})
+	p := NewParser()
+	long := p.Parse("abcd", fullSet)
+	short := p.Parse("abc", fullSet)
+	for name, render := range map[string]func(*Doc){
+		"Render": func(d *Doc) { r.Render(d) },
+		"Append": func(d *Doc) { r.Append(nil, d) },
+	} {
+		render(long)
+		if !r.IsTruncated() {
+			t.Errorf("%s: not truncated", name)
+		}
+		render(short)
+		if r.IsTruncated() {
+			t.Errorf("%s: still truncated", name)
+		}
+	}
+}
+
+// BenchmarkLeasedRender measures rendering each kind of post to a string using a leased parser and renderer.
+func BenchmarkLeasedRender(b *testing.B) {
+	p := NewParser()
+	r := NewRenderer(Config{Handlers: HTMLHandlers()})
+	for _, post := range benchPosts {
+		b.Run(post.name, func(b *testing.B) {
+			benchPost(b, post.src, func() {
+				p.Reset()
+				r.Render(p.Parse(post.src, fullSet))
+			})
+		})
+	}
+}
+
+// BenchmarkPoolRender measures rendering each kind of post to a string.
+func BenchmarkPoolRender(b *testing.B) {
+	pool := NewRendererPool(Config{Handlers: HTMLHandlers()})
+	for _, post := range benchPosts {
+		b.Run(post.name, func(b *testing.B) {
+			benchPost(b, post.src, func() {
+				pool.Render(post.src, fullSet)
+			})
+		})
+	}
+}

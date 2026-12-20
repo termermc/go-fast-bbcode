@@ -1,6 +1,9 @@
 package bbcode
 
-import "sync"
+import (
+	"strings"
+	"sync"
+)
 
 // ParserPool leases out parsers, so that their memory is reused between requests. The zero value is ready to use.
 //
@@ -101,13 +104,21 @@ func (rp *RendererPool) Lease() RendererLease {
 	}
 }
 
-// Render parses src and returns it rendered, leasing a parser and a renderer to do so.
+// Render parses src and returns it rendered, leasing a parser and a renderer to do so. If rendering wouldn't change src,
+// it returns src itself without allocating.
 //
 // Lease them yourself to get more out of a document than its output, or to call [Renderer.IsTruncated].
 func (rp *RendererPool) Render(src string, set *TagSet) string {
+	clean := 0
+	if strings.IndexByte(src, '[') < 0 {
+		var unchanged bool
+		if clean, unchanged = rp.config.scan(src); unchanged {
+			return src
+		}
+	}
 	r := rp.get()
 	defer rp.put(r)
-	return r.data.render(src, set, struct{}{})
+	return r.data.renderSource(src, set, struct{}{}, clean)
 }
 
 // Release returns the renderer to the [RendererPool] it was leased from. Output from it stays valid.
@@ -170,14 +181,21 @@ func (rp *RendererPoolData[T]) Lease() RendererLeaseData[T] {
 }
 
 // Render parses src and returns it rendered, leasing a parser and a renderer to do so. Handlers can use data as Data in
-// [WriterData].
+// [WriterData]. If rendering wouldn't change src, it returns src itself without allocating.
 //
 // Lease them yourself to get more out of a document than its output, to load data for many documents before rendering
 // them, or to call [RendererData.IsTruncated].
 func (rp *RendererPoolData[T]) Render(src string, set *TagSet, data T) string {
+	clean := 0
+	if strings.IndexByte(src, '[') < 0 {
+		var unchanged bool
+		if clean, unchanged = rp.config.scan(src); unchanged {
+			return src
+		}
+	}
 	r := rp.get()
 	defer rp.put(r)
-	return r.render(src, set, data)
+	return r.renderSource(src, set, data, clean)
 }
 
 // Release returns the renderer to the [RendererPoolData] it was leased from. Output from it stays valid.

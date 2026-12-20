@@ -97,8 +97,8 @@ func render(source string) pageData {
 	return pageData{
 		Source: source,
 		// The HTML handlers escape their input, so this can be trusted.
-		HTML:      template.HTML(toHTML.Append(nil, doc)),
-		Preview:   string(toPreview.Append(nil, doc)),
+		HTML:      template.HTML(toHTML.Render(doc)),
+		Preview:   toPreview.Render(doc),
 		Truncated: toPreview.IsTruncated(),
 	}
 }

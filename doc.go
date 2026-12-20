@@ -64,6 +64,11 @@ func (d *Doc) Source() string {
 	return d.src
 }
 
+// isText returns whether the document has no tags, only text.
+func (d *Doc) isText() bool {
+	return len(d.nodes) == 0 || (len(d.nodes) == 1 && d.nodes[0].slot == textSlot)
+}
+
 // Children iterates over the top-level nodes.
 func (d *Doc) Children() iter.Seq[Node] {
 	return d.siblings(0, uint32(len(d.nodes)))
@@ -132,7 +137,7 @@ func (n Node) Children() iter.Seq[Node] {
 	return n.doc.siblings(n.index+1, n.data().next)
 }
 
-// Contains reports whether there is a tag with the given name inside n, at any depth.
+// Contains returns whether there is a tag with the given name inside n, at any depth.
 func (n Node) Contains(tag string) bool {
 	slot, ok := n.doc.set.lookup(tag)
 	if !ok {
@@ -146,7 +151,7 @@ func (n Node) Contains(tag string) bool {
 	return false
 }
 
-// ContainsCategory reports whether there is a tag in any of the given categories inside n, at any depth.
+// ContainsCategory returns whether there is a tag in any of the given categories inside n, at any depth.
 func (n Node) ContainsCategory(category TagCategory) bool {
 	tags := n.doc.set.tags
 	for _, d := range n.doc.nodes[n.index+1 : n.data().next] {
@@ -157,7 +162,7 @@ func (n Node) ContainsCategory(category TagCategory) bool {
 	return false
 }
 
-// IsInside reports whether the node is inside a tag with the given name, at any depth. For example, it can tell whether
+// IsInside returns whether the node is inside a tag with the given name, at any depth. For example, it can tell whether
 // a mention is part of a quote.
 func (n Node) IsInside(tag string) bool {
 	parent := n.data().parent
@@ -178,7 +183,7 @@ func (n Node) IsInside(tag string) bool {
 	return false
 }
 
-// IsInsideCategory reports whether the node is inside a tag in any of the given categories, at any depth.
+// IsInsideCategory returns whether the node is inside a tag in any of the given categories, at any depth.
 func (n Node) IsInsideCategory(category TagCategory) bool {
 	tags := n.doc.set.tags
 	for parent := n.data().parent; parent != noParent; {
@@ -191,7 +196,7 @@ func (n Node) IsInsideCategory(category TagCategory) bool {
 	return false
 }
 
-// IsDangling reports whether n is an unclosed tag with nothing in it, like the last tag in "hello [b]". These are shown
+// IsDangling returns whether n is an unclosed tag with nothing in it, like the last tag in "hello [b]". These are shown
 // as written, without calling their handler. A handler that only accepts certain children should leave them out, or
 // they would add text where it doesn't belong. It is false for text, and for items, which need no closing tag.
 func (n Node) IsDangling() bool {

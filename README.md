@@ -362,14 +362,14 @@ func renderPage(posts []string) []template.HTML {
 	defer renderer.Release()
 
 	out := make([]template.HTML, len(docs))
-	var buf []byte
 	for i, doc := range docs {
-		buf = renderer.Append(buf[:0], doc, data)
-		out[i] = template.HTML(buf)
+		out[i] = template.HTML(renderer.Render(doc, data))
 	}
 	return out
 }
 ```
+
+If you're building the page in a buffer of your own, use `Append` instead, which adds the output to a `[]byte`.
 
 A parsed document can be used until its parser is released. Strings taken from it, such as `n.Option()`, stay valid
 after that.
@@ -399,7 +399,7 @@ var previews = bbcode.NewRendererPool(bbcode.Config{
 })
 ```
 
-To add "…" to previews that were cut short, lease a renderer and call `IsTruncated` after `Append`.
+To add "…" to previews that were cut short, lease a renderer and call `IsTruncated` after `Render`.
 
 Plain text isn't escaped, so let `html/template` escape it, as it does for strings, rather than marking it as
 `template.HTML`.

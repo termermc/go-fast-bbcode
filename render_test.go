@@ -552,7 +552,7 @@ func TestRenderNoAllocsWhenWarm(t *testing.T) {
 
 func FuzzRender(f *testing.F) {
 	for _, s := range []string{benchSrc, "[b][i]x[/b][/i]\r\n\n[b]", "[table]x[tr][td]y[/td]",
-		"[spoiler=a][list][*]a\n[*]"} {
+		"[spoiler=a][list][*]a\n[*]", "just text", " a  b\t", "日本語 text", "a & b"} {
 		f.Add(s, 10)
 	}
 	p := NewParser()
@@ -572,6 +572,27 @@ func FuzzRender(f *testing.F) {
 		if maxLen > 0 {
 			if n := len([]rune(out(ConfigData[pageData]{Handlers: plain, MaxLen: maxLen}))); n > maxLen {
 				t.Fatalf("%d characters, want at most %d", n, maxLen)
+			}
+		}
+		for _, handlers := range []HandlersData[pageData]{postHTML, plain} {
+			for _, lineBreak := range []string{"", " "} {
+				for _, limit := range []int{0, maxLen} {
+					c := ConfigData[pageData]{Handlers: handlers, LineBreak: lineBreak, MaxLen: limit}
+					if got, want := NewRendererPoolData(c).Render(src, fullSet, testData), out(c); got != want {
+						t.Fatalf("pool's Render returned %q, but Append %q", got, want)
+					}
+					r := NewRendererData(c)
+					got := r.Render(doc, testData)
+					truncated := r.IsTruncated()
+					// Skip the shortcuts.
+					want := string(r.appendDoc(nil, doc, testData, 0))
+					if got != want || truncated != r.IsTruncated() {
+						t.Fatalf("Render returned %q, %v, want %q, %v", got, truncated, want, r.IsTruncated())
+					}
+					if appended := string(r.Append([]byte("> "), doc, testData)); appended != "> "+want {
+						t.Fatalf("Append returned %q, want %q after \"> \"", appended, want)
+					}
+				}
 			}
 		}
 	})

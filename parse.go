@@ -17,15 +17,15 @@ const maxTagLen = 4096
 //
 // The returned Doc is valid until [Parser.Reset]. Parse panics if src is larger than 4 GiB.
 func (p *Parser) Parse(src string, set *TagSet) *Doc {
+	i := strings.IndexByte(src, '[')
+	if i < 0 {
+		return p.parseText(src, set)
+	}
 	p.begin(src, set)
 	// src[textStart:pos] is text not yet added.
 	pos := 0
 	textStart := 0
-	for {
-		i := strings.IndexByte(src[pos:], '[')
-		if i < 0 {
-			break
-		}
+	for ; i >= 0; i = strings.IndexByte(src[pos:], '[') {
 		pos += i
 		end, ok := p.parseTag(textStart, pos)
 		if ok {
@@ -39,8 +39,24 @@ func (p *Parser) Parse(src string, set *TagSet) *Doc {
 	return p.finish()
 }
 
+// parseText is Parse for when src has no tags. It skips setting up what is only needed for them.
+func (p *Parser) parseText(src string, set *TagSet) *Doc {
+	checkLen(src)
+	nodeBase := len(p.nodes)
+	if src != "" {
+		all := span{0, uint32(len(src))}
+		p.nodes = append(p.nodes, node{
+			outer:  all,
+			inner:  all,
+			parent: noParent,
+			next:   1,
+		})
+	}
+	return p.addDoc(src, set, nodeBase, len(p.attrs))
+}
+
 // parseTag handles the tag starting at src[start], if there is one, and returns the position to resume from. If it
-// reports true, it has also added the pending text from textStart to start.
+// returns true, it has also added the pending text from textStart to start.
 func (p *Parser) parseTag(textStart int, start int) (end int, ok bool) {
 	src := p.src
 	pending := span{uint32(textStart), uint32(start)}
@@ -181,7 +197,7 @@ func quoted(src string, pos int) (value span, end int, ok bool) {
 	return span{uint32(pos + 1), uint32(end - 1)}, end, true
 }
 
-// isRaw reports whether the tag about to be opened has raw content.
+// isRaw returns whether the tag about to be opened has raw content.
 func (p *Parser) isRaw(slot uint16, firstAttr uint32) bool {
 	mode := p.set.tags[slot].Content
 	if mode == ContentParsed || mode == ContentRaw {
