@@ -1,16 +1,13 @@
 package bbcode
 
-import (
-	"strings"
-	"sync"
-)
+import "strings"
 
 // ParserPool leases out parsers, so that their memory is reused between requests. The zero value is ready to use.
 //
 // Many goroutines may call [ParserPool.Lease] concurrently, but the [ParserLease] returned by it must still be used by
 // only one goroutine at a time.
 type ParserPool struct {
-	pool sync.Pool
+	pool pool[Parser]
 }
 
 // ParserLease is a [Parser] on lease from a [ParserPool]. It has all the methods of the parser, and
@@ -52,8 +49,8 @@ func (l *ParserLease) Release() {
 }
 
 func (pp *ParserPool) get() *Parser {
-	p, ok := pp.pool.Get().(*Parser)
-	if !ok {
+	p := pp.pool.get()
+	if p == nil {
 		p = NewParser()
 	}
 	return p
@@ -61,7 +58,7 @@ func (pp *ParserPool) get() *Parser {
 
 func (pp *ParserPool) put(p *Parser) {
 	p.Reset()
-	pp.pool.Put(p)
+	pp.pool.put(p)
 }
 
 // sharedParsers holds the parsers for [RendererPool.Render] and [RendererPoolData.Render].
@@ -72,7 +69,7 @@ var sharedParsers ParserPool
 // Unlike a [Renderer], a pool can be used by many goroutines at once. It must not be copied after first use.
 type RendererPool struct {
 	config Config
-	pool   sync.Pool
+	pool   pool[Renderer]
 }
 
 // RendererLease is a [Renderer] on lease from a [RendererPool]. It has all the methods of the renderer, and
@@ -137,8 +134,8 @@ func (l *RendererLease) Release() {
 }
 
 func (rp *RendererPool) get() *Renderer {
-	r, ok := rp.pool.Get().(*Renderer)
-	if !ok {
+	r := rp.pool.get()
+	if r == nil {
 		r = NewRenderer(rp.config)
 	}
 	return r
@@ -146,14 +143,14 @@ func (rp *RendererPool) get() *Renderer {
 
 func (rp *RendererPool) put(r *Renderer) {
 	r.data.forget()
-	rp.pool.Put(r)
+	rp.pool.put(r)
 }
 
 // RendererPoolData is a [RendererPool] whose handlers use the caller's own data, which is given for each document. Use
 // [NewRendererPoolData] to create one.
 type RendererPoolData[T any] struct {
 	config ConfigData[T]
-	pool   sync.Pool
+	pool   pool[RendererData[T]]
 }
 
 // RendererLeaseData is a [RendererData] on lease from a [RendererPoolData]. It has all the methods of the renderer, and
@@ -214,8 +211,8 @@ func (l *RendererLeaseData[T]) Release() {
 }
 
 func (rp *RendererPoolData[T]) get() *RendererData[T] {
-	r, ok := rp.pool.Get().(*RendererData[T])
-	if !ok {
+	r := rp.pool.get()
+	if r == nil {
 		r = NewRendererData(rp.config)
 	}
 	return r
@@ -223,7 +220,7 @@ func (rp *RendererPoolData[T]) get() *RendererData[T] {
 
 func (rp *RendererPoolData[T]) put(r *RendererData[T]) {
 	r.forget()
-	rp.pool.Put(r)
+	rp.pool.put(r)
 }
 
 // forget drops what the renderer still refers to of the document and the caller's data, which is only the case if a

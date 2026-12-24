@@ -1,10 +1,10 @@
 package bbcode
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"unicode/utf8"
 )
@@ -41,7 +41,7 @@ func (h HandlersData[T]) With(tag Tag, handler HandlerData[T]) HandlersData[T] {
 	var buf [maxTagName]byte
 	name, ok := foldName(&buf, tag.Name)
 	if !ok {
-		panic(fmt.Sprintf("bbcode: invalid tag name %q", tag.Name))
+		panic("bbcode: invalid tag name " + strconv.Quote(tag.Name))
 	}
 	byName := make(map[string]HandlerData[T], len(h.byName)+1)
 	maps.Copy(byName, h.byName)
@@ -92,7 +92,10 @@ func (h HandlersData[T]) MustHandle(sets ...*TagSet) HandlersData[T] {
 	}
 	if len(missing) > 0 {
 		slices.Sort(missing)
-		panic(fmt.Sprintf("bbcode: no handler for %q", slices.Compact(missing)))
+		for i, name := range missing {
+			missing[i] = strconv.Quote(name)
+		}
+		panic("bbcode: no handler for [" + strings.Join(slices.Compact(missing), " ") + "]")
 	}
 	return h
 }
@@ -159,7 +162,7 @@ type RendererData[T any] struct {
 	lastTable []HandlerData[T]
 
 	// Reused by Render.
-	buf []byte
+	buf buffer
 
 	// How many times a lease has released this.
 	releases atomic.Uint64
@@ -192,7 +195,7 @@ func (r *RendererData[T]) Append(dst []byte, doc *Doc, data T) []byte {
 			return append(dst, doc.src...)
 		}
 	}
-	return r.appendDoc(dst, doc, data, clean)
+	return []byte(r.appendDoc(buffer(dst), doc, data, clean))
 }
 
 // Render renders doc and returns the result, which is the same as that of [RendererData.Append]. If rendering wouldn't
@@ -211,7 +214,7 @@ func (r *RendererData[T]) Render(doc *Doc, data T) string {
 
 // appendDoc is Append without the shortcut for unchanged text. If doc has no tags, clean is the result of scan, or 0 if
 // it wasn't called. Otherwise, it must be 0.
-func (r *RendererData[T]) appendDoc(dst []byte, doc *Doc, data T, clean int) []byte {
+func (r *RendererData[T]) appendDoc(dst buffer, doc *Doc, data T, clean int) buffer {
 	r.w = WriterData[T]{
 		Data:       data,
 		buf:        dst,
@@ -309,7 +312,7 @@ func (r *RendererData[T]) renderSource(src string, set *TagSet, data T, clean in
 // renderDoc is Render without the shortcut for unchanged text. clean is as for appendDoc.
 func (r *RendererData[T]) renderDoc(doc *Doc, data T, clean int) string {
 	out := r.appendDoc(r.buf[:0], doc, data, clean)
-	r.buf = recycle(out)
+	r.buf = recycleBuffer(out)
 	// This is cheap, as it only looks at the contents if the lengths are the same.
 	if string(out) == doc.src {
 		return doc.src
@@ -325,7 +328,7 @@ type WriterData[T any] struct {
 	// Data is the value passed to RendererData.Append or RendererPoolData.Render.
 	Data T
 
-	buf      []byte
+	buf      buffer
 	doc      *Doc
 	handlers []HandlerData[T]
 
@@ -442,7 +445,7 @@ func (w *WriterData[T]) Raw(markup string) {
 	if !w.truncated {
 		w.flushBreaks()
 	}
-	w.buf = append(w.buf, markup...)
+	w.buf = appendText(w.buf, markup)
 }
 
 // Attr writes the value of a quoted attribute, escaping it. Unlike with [WriterData.Text], line breaks are unchanged
@@ -455,13 +458,13 @@ func (w *WriterData[T]) Attr(value string) {
 
 // IntAttr is like [WriterData.Attr], for integers, such as those from [Node.IntAttr].
 func (w *WriterData[T]) IntAttr(value int) {
-	w.buf = strconv.AppendInt(w.buf, int64(value), 10)
+	w.buf = appendInt(w.buf, value)
 }
 
 // FloatAttr is like [WriterData.Attr], for floats, such as those from [Node.FloatAttr]. It writes as many decimals as
 // are needed to represent the value exactly, and never an exponent.
 func (w *WriterData[T]) FloatAttr(value float64) {
-	w.buf = strconv.AppendFloat(w.buf, value, 'f', -1, 64)
+	w.buf = appendFloat(w.buf, value)
 }
 
 // Text writes text, escaping it if the output is HTML, and replacing line breaks as configured.
@@ -487,7 +490,7 @@ func (w *WriterData[T]) textFrom(s string, clean int) {
 		}
 		if start < i {
 			w.flushBreaks()
-			w.buf = append(w.buf, s[start:i]...)
+			w.buf = appendText(w.buf, s[start:i])
 		}
 		start = i + 1
 		switch {
@@ -502,7 +505,7 @@ func (w *WriterData[T]) textFrom(s string, clean int) {
 	}
 	if start < len(s) {
 		w.flushBreaks()
-		w.buf = append(w.buf, s[start:]...)
+		w.buf = appendText(w.buf, s[start:])
 	}
 }
 
@@ -633,7 +636,7 @@ func (w *WriterData[T]) flushBreaks() {
 	if w.breaks > 0 || w.edge {
 		n := w.pendingBreaks()
 		for range n {
-			w.buf = append(w.buf, w.lineBreak...)
+			w.buf = appendText(w.buf, w.lineBreak)
 		}
 		w.length += n
 		w.breaks = 0
@@ -657,38 +660,38 @@ var (
 
 func (w *WriterData[T]) escape(s string) {
 	if w.plain {
-		w.buf = append(w.buf, s...)
+		w.buf = appendText(w.buf, s)
 		return
 	}
 	w.buf = appendEscaped(w.buf, s)
 }
 
-func appendEscaped(dst []byte, s string) []byte {
+func appendEscaped(dst buffer, s string) buffer {
 	start := 0
 	for i := range len(s) {
 		if !entitySpecial[s[i]] {
 			continue
 		}
-		dst = append(dst, s[start:i]...)
+		dst = appendText(dst, s[start:i])
 		dst = appendEntity(dst, s[i])
 		start = i + 1
 	}
-	return append(dst, s[start:]...)
+	return appendText(dst, s[start:])
 }
 
 // appendEntity appends c, escaped if it is special in HTML.
-func appendEntity(dst []byte, c byte) []byte {
+func appendEntity(dst buffer, c byte) buffer {
 	switch c {
 	case '&':
-		return append(dst, "&amp;"...)
+		return appendText(dst, "&amp;")
 	case '<':
-		return append(dst, "&lt;"...)
+		return appendText(dst, "&lt;")
 	case '>':
-		return append(dst, "&gt;"...)
+		return appendText(dst, "&gt;")
 	case '"':
-		return append(dst, "&#34;"...)
+		return appendText(dst, "&#34;")
 	case '\'':
-		return append(dst, "&#39;"...)
+		return appendText(dst, "&#39;")
 	}
-	return append(dst, c)
+	return appendByte(dst, c)
 }

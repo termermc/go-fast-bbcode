@@ -1,9 +1,10 @@
 package bbcode
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -231,9 +232,7 @@ type TagSet struct {
 	// containers holds the slot of each tag's ItemOf, or textSlot, by slot.
 	containers []uint16
 
-	// packed is a hash table of the names that fit in a packedName, which is faster to search than slots. Its size is a
-	// power of two, and it is never full, so a search always ends at an empty entry.
-	packed []packedEntry
+	packedTable
 }
 
 // nameChars is every character allowed in a tag name, in lowercase.
@@ -251,29 +250,13 @@ var nameCodes = func() (codes [256]uint8) {
 	return codes
 }()
 
-// packedName holds a name of up to maxPackedName bytes as a number in base 40, whose digits are the nameCodes of its
-// characters. Since no digit is 0, different names never pack to the same value.
-type packedName uint64
-
-const packedBase = len(nameChars) + 1
-
-// maxPackedName is the most base 40 digits that always fit in 64 bits.
-const maxPackedName = 12
-
-type packedEntry struct {
-	name packedName
-
-	// textSlot if the entry is empty
-	slot uint16
-}
-
 const textSlot = 0
 
 // NewTagSet returns a set of the given tags. It returns an error if a tag is invalid, if two have the same name, or if
 // an item's container is missing, such as [ListItem] without [List].
 func NewTagSet(tags ...Tag) (*TagSet, error) {
 	if len(tags) > math.MaxUint16 {
-		return nil, fmt.Errorf("bbcode: too many tags (%d)", len(tags))
+		return nil, errors.New("bbcode: too many tags (" + strconv.Itoa(len(tags)) + ")")
 	}
 	s := &TagSet{
 		tags:  append(make([]Tag, 1, len(tags)+1), tags...),
@@ -286,15 +269,15 @@ func NewTagSet(tags ...Tag) (*TagSet, error) {
 		var buf [maxTagName]byte
 		folded, ok := foldName(&buf, t.Name)
 		if !ok {
-			return nil, fmt.Errorf("bbcode: invalid tag name %q", t.Name)
+			return nil, errors.New("bbcode: invalid tag name " + strconv.Quote(t.Name))
 		}
 		t.Name = string(folded)
 		t.ItemOf = strings.ToLower(t.ItemOf)
 		if _, dup := s.slots[t.Name]; dup {
-			return nil, fmt.Errorf("bbcode: duplicate tag name %q", t.Name)
+			return nil, errors.New("bbcode: duplicate tag name " + strconv.Quote(t.Name))
 		}
 		if t.Content > ContentRawUnlessRich {
-			return nil, fmt.Errorf("bbcode: tag %q has invalid content mode %d", t.Name, t.Content)
+			return nil, errors.New("bbcode: tag " + strconv.Quote(t.Name) + " has invalid content mode " + strconv.Itoa(int(t.Content)))
 		}
 		s.slots[t.Name] = uint16(i)
 	}
@@ -304,11 +287,11 @@ func NewTagSet(tags ...Tag) (*TagSet, error) {
 		}
 		container, ok := s.slots[t.ItemOf]
 		if !ok || t.ItemOf == t.Name {
-			return nil, fmt.Errorf("bbcode: tag %q needs its container tag %q in the set", t.Name, t.ItemOf)
+			return nil, errors.New("bbcode: tag " + strconv.Quote(t.Name) + " needs its container tag " + strconv.Quote(t.ItemOf) + " in the set")
 		}
 		s.containers[i] = container
 	}
-	s.buildPacked()
+	s.buildTable()
 	return s, nil
 }
 
@@ -341,7 +324,7 @@ func (s *TagSet) Without(tags ...Tag) (*TagSet, error) {
 	for _, t := range tags {
 		slot, ok := s.lookup(t.Name)
 		if !ok {
-			return nil, fmt.Errorf("bbcode: tag %q is not in the set", t.Name)
+			return nil, errors.New("bbcode: tag " + strconv.Quote(t.Name) + " is not in the set")
 		}
 		removed[s.tags[slot].Name] = true
 	}
@@ -374,49 +357,6 @@ func mustSet(set *TagSet, err error) *TagSet {
 	return set
 }
 
-func (s *TagSet) buildPacked() {
-	// Keep the table at most a quarter full so that searches are short.
-	size := 4
-	for size < 4*len(s.slots) {
-		size *= 2
-	}
-	s.packed = make([]packedEntry, size)
-	for slot, t := range s.tags {
-		if slot == textSlot || len(t.Name) > maxPackedName {
-			continue
-		}
-		name, _ := packName(t.Name)
-		i := name.hash()
-		for s.packed[i&uint64(size-1)].slot != textSlot {
-			i++
-		}
-		s.packed[i&uint64(size-1)] = packedEntry{name, uint16(slot)}
-	}
-}
-
-// lookup finds a tag's slot by name, ignoring ASCII case. It does not allocate.
-func (s *TagSet) lookup(name string) (slot uint16, ok bool) {
-	if len(name) > maxPackedName {
-		return s.lookupLong(name)
-	}
-
-	packed, ok := packName(name)
-	if !ok {
-		return 0, false
-	}
-
-	mask := uint64(len(s.packed) - 1)
-	for i := packed.hash(); ; i++ {
-		e := &s.packed[i&mask]
-		if e.slot == textSlot {
-			return 0, false
-		}
-		if e.name == packed {
-			return e.slot, true
-		}
-	}
-}
-
 func (s *TagSet) lookupLong(name string) (slot uint16, ok bool) {
 	var buf [maxTagName]byte
 	folded, ok := foldName(&buf, name)
@@ -425,24 +365,6 @@ func (s *TagSet) lookupLong(name string) (slot uint16, ok bool) {
 	}
 	slot, ok = s.slots[string(folded)]
 	return slot, ok
-}
-
-// packName packs a name of at most maxPackedName bytes, ignoring case, and returns whether it is a valid tag name.
-func packName(name string) (packed packedName, ok bool) {
-	for i := range len(name) {
-		code := nameCodes[name[i]]
-		if code == 0 {
-			return 0, false
-		}
-		packed = packed*packedName(packedBase) + packedName(code)
-	}
-	return packed, len(name) > 0
-}
-
-// hash spreads out names that differ in only a few bits (Fibonacci hashing). The multiplier is 2^64 divided by the
-// golden ratio. The low bits of the product are poorly mixed, so they are dropped.
-func (n packedName) hash() uint64 {
-	return uint64(n) * 0x9E3779B97F4A7C15 >> 32
 }
 
 // foldName lowercases name into buf, returning whether it is a valid tag name.

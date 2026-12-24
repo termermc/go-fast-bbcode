@@ -1,10 +1,6 @@
 package bbcode
 
-import (
-	"math"
-	"sync/atomic"
-	"unsafe"
-)
+import "sync/atomic"
 
 const (
 	// maxDepth limits how deeply tags nest.
@@ -94,21 +90,6 @@ func (p *Parser) Reset() {
 	p.nodes = recycle(p.nodes)
 	p.attrs = recycle(p.attrs)
 	p.docs = recycle(p.docs)
-}
-
-func recycle[T any](s []T) []T {
-	var zero T
-	if uintptr(cap(s))*unsafe.Sizeof(zero) > maxRetained {
-		return nil
-	}
-	return s[:0]
-}
-
-// checkLen panics if src is too long for 32-bit offsets.
-func checkLen(src string) {
-	if uint64(len(src)) > math.MaxUint32 {
-		panic("bbcode: source is larger than 4 GiB")
-	}
 }
 
 // begin starts a new document. It panics if src is too long for 32-bit offsets.

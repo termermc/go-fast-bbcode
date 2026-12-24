@@ -1,9 +1,6 @@
 package bbcode
 
-import (
-	"net/netip"
-	"strings"
-)
+import "strings"
 
 // ParsedURL is an absolute URL that is safe to link to.
 type ParsedURL struct {
@@ -139,8 +136,30 @@ func isOddIPv4(host string) bool {
 	if strings.Trim(last, digits) != "" {
 		return false
 	}
-	_, err := netip.ParseAddr(host)
-	return err != nil
+	return !isIPv4(host)
+}
+
+// isIPv4 returns whether s is an IPv4 address in the usual form: four decimal numbers without leading zeros.
+func isIPv4(s string) bool {
+	parts := 0
+	for more := true; more; parts++ {
+		var part string
+		part, s, more = strings.Cut(s, ".")
+		if part == "" || len(part) > 3 || part[0] == '0' && len(part) > 1 {
+			return false
+		}
+		n := 0
+		for i := range len(part) {
+			if part[i] < '0' || part[i] > '9' {
+				return false
+			}
+			n = n*10 + int(part[i]-'0')
+		}
+		if n > 255 {
+			return false
+		}
+	}
+	return parts == 4
 }
 
 // ParseLink is like [ParseURL], but if s has no scheme and starts with a domain name, such as "www.example.com/page",
