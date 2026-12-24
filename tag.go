@@ -357,16 +357,6 @@ func mustSet(set *TagSet, err error) *TagSet {
 	return set
 }
 
-func (s *TagSet) lookupLong(name string) (slot uint16, ok bool) {
-	var buf [maxTagName]byte
-	folded, ok := foldName(&buf, name)
-	if !ok {
-		return 0, false
-	}
-	slot, ok = s.slots[string(folded)]
-	return slot, ok
-}
-
 // foldName lowercases name into buf, returning whether it is a valid tag name.
 func foldName(buf *[maxTagName]byte, name string) ([]byte, bool) {
 	if len(name) == 0 || len(name) > maxTagName {

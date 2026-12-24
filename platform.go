@@ -118,6 +118,16 @@ func (s *TagSet) lookup(name string) (slot uint16, ok bool) {
 	}
 }
 
+func (s *TagSet) lookupLong(name string) (slot uint16, ok bool) {
+	var buf [maxTagName]byte
+	folded, ok := foldName(&buf, name)
+	if !ok {
+		return 0, false
+	}
+	slot, ok = s.slots[string(folded)]
+	return slot, ok
+}
+
 // packName packs a name of at most maxPackedName bytes, ignoring case, and returns whether it is a valid tag name.
 func packName(name string) (packed packedName, ok bool) {
 	for i := range len(name) {
@@ -137,3 +147,40 @@ func (n packedName) hash() uint64 {
 }
 
 func recycleBuffer(b buffer) buffer { return recycle(b) }
+
+// textFrom is Text for when the first clean bytes of s are known to have nothing to replace.
+func (w *WriterData[T]) textFrom(s string, clean int) {
+	if w.singleLine || w.maxLen > 0 {
+		w.textSlow(s)
+		return
+	}
+	special := &htmlSpecial
+	if w.plain {
+		special = &plainSpecial
+	}
+	start := 0
+	for i := clean; i < len(s); i++ {
+		c := s[i]
+		if !special[c] {
+			continue
+		}
+		if start < i {
+			w.flushBreaks()
+			w.buf = appendText(w.buf, s[start:i])
+		}
+		start = i + 1
+		switch {
+		case c == '\n':
+			w.lineBreakSeen()
+		case c == '\r' && start < len(s) && s[start] == '\n':
+			// Part of the line break.
+		default:
+			w.flushBreaks()
+			w.buf = appendEntity(w.buf, c)
+		}
+	}
+	if start < len(s) {
+		w.flushBreaks()
+		w.buf = appendText(w.buf, s[start:])
+	}
+}
